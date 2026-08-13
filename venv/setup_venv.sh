@@ -20,7 +20,7 @@ SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 REPO_DIR="$(dirname "$SCRIPT_DIR")"
 source "${REPO_DIR}/VERSION"
 
-VENV_DIR="${VENV_DIR:-${REPO_DIR}/.venv}"
+VENV_DIR="${VENV_DIR:-${HOME}/venv/modelzoo}"
 SYS_PY=/usr/bin/python3
 
 echo "=== AudioAI ModelZoo: native venv setup ==="

@@ -17,15 +17,16 @@ if [ -z "${TIDL_VER}" ]; then
     exit 1
 fi
 
-# Use SOC from environment, default to am62a if not set
+# Use SOC from environment, default to DEFAULT_SOC from VERSION file if not set
 if [ -z "${SOC}" ]; then
-    SOC=am62a
+    SOC="${DEFAULT_SOC}"
 fi
 
-# Artifact files to download
+# Artifact files to download [TODO]
 ARTIFACTS=(
-    "vggish11_20250324-1807_ptq_int8.tar.gz"
-    "yamnet_combined_int8.tar.gz"
+    # "vggish11_20250324-1807_ptq_int8.tar.gz"
+    # "yamnet_combined_int8.tar.gz"
+    "ase-0201_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_fixed_4sec_onnx_cf12_ci2.tar.gz"
 )
 
 # Configuration
@@ -57,9 +58,9 @@ ensure_dir() {
 extract_archive() {
     local file="$1"
     local dir="$2"
-    
+
     print_color $CYAN "Extracting: $(basename "$file")"
-    
+
     case "$file" in
         *.tar.gz|*.tgz)
             if tar -xzf "$file" -C "$dir"; then
@@ -104,12 +105,12 @@ extract_archive() {
 # Function to display artifacts menu
 display_artifacts_menu() {
     local selected=()
-    
+
     # Initialize all artifacts as selected
     for ((i=0; i<${#ARTIFACTS[@]}; i++)); do
         selected[i]=1
     done
-    
+
     while true; do
         clear
         print_color $BLUE "╔══════════════════════════════════════════════════════════════════╗"
@@ -120,20 +121,20 @@ display_artifacts_menu() {
         echo
         print_color $CYAN "Available Artifacts (✓ = selected, ✗ = deselected):"
         echo
-        
+
         for ((i=0; i<${#ARTIFACTS[@]}; i++)); do
             local artifact="${ARTIFACTS[i]}"
             local status="✗"
             local color=$RED
-            
+
             if [ "${selected[i]}" -eq 1 ]; then
                 status="✓"
                 color=$GREEN
             fi
-            
+
             printf "${color}[%2d] %s %s${NC}\n" $((i+1)) "$status" "$artifact"
         done
-        
+
         echo
         print_color $YELLOW "Commands:"
         print_color $YELLOW "  [number]     - Toggle selection for artifact"
@@ -143,7 +144,7 @@ display_artifacts_menu() {
         print_color $YELLOW "  q            - Quit"
         echo
         read -p "Enter your choice: " choice
-        
+
         case "$choice" in
             [1-9]|[1-9][0-9]|[1-9][0-9][0-9])
                 local idx=$((choice-1))
@@ -172,7 +173,7 @@ display_artifacts_menu() {
                         selected_artifacts+=("${ARTIFACTS[i]}")
                     fi
                 done
-                
+
                 if [ ${#selected_artifacts[@]} -eq 0 ]; then
                     print_color $RED "No artifacts selected for download!"
                     read -p "Press Enter to continue..."
@@ -219,20 +220,20 @@ download_artifacts() {
     local artifacts=("$@")
     local success_count=0
     local fail_count=0
-    
+
     echo
     print_color $CYAN "Starting download of ${#artifacts[@]} artifact(s)..."
     echo
-    
+
     ensure_dir "$LOCAL_ARTIFACTS_DIR"
-    
+
     for artifact in "${artifacts[@]}"; do
         local local_path="$LOCAL_ARTIFACTS_DIR/$artifact"
         local remote_url="$BASE_URL/$artifact"
-        
+
         print_color $YELLOW "Downloading: $artifact"
         print_color $CYAN "  From: $remote_url"
-        
+
         local download_success=0
         if download_file "$remote_url" "$local_path"; then
             if [ -s "$local_path" ]; then
@@ -246,7 +247,7 @@ download_artifacts() {
             print_color $RED "✗ Failed to download: $artifact"
             rm -f "$local_path"
         fi
-        
+
         if [ $download_success -eq 1 ]; then
             if extract_archive "$local_path" "$LOCAL_ARTIFACTS_DIR"; then
                 ((success_count++))
@@ -256,10 +257,10 @@ download_artifacts() {
         else
             ((fail_count++))
         fi
-        
+
         echo
     done
-    
+
     print_color $GREEN "Download process completed!"
     print_color $CYAN "Artifacts saved to: $LOCAL_ARTIFACTS_DIR"
     print_color $CYAN "Summary: $success_count succeeded, $fail_count failed"
@@ -270,13 +271,13 @@ main() {
     print_color $BLUE "AudioAI Artifacts Downloader"
     print_color $BLUE "============================"
     echo
-    
+
     # Check for a download tool (curl preferred, wget fallback)
     if ! command -v curl &> /dev/null && ! command -v wget &> /dev/null; then
         print_color $RED "Error: neither curl nor wget is available. Please install one."
         exit 1
     fi
-    
+
     # Non-interactive mode: download all artifacts
     if [ "$NON_INTERACTIVE" = true ]; then
         print_color $CYAN "Non-interactive mode: downloading all ${#ARTIFACTS[@]} artifact(s)..."
@@ -289,7 +290,7 @@ main() {
         download_artifacts "${ARTIFACTS[@]}"
         return
     fi
-    
+
     # Interactive mode
     display_artifacts_menu
 }

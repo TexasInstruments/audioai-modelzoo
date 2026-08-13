@@ -5,4 +5,3 @@ model_artifacts/*
 **/.venv/
 **/__pycache__/
 **/archive/
-**/.ipynb_checkpoints/

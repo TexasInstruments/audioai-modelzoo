@@ -7,5 +7,5 @@ soundfile
 matplotlib
 notebook
 jupyterlab
-# keep numpy < 2 for ABI compatibility with the system-wide (TIDL) onnxruntime
-numpy<2
+# AM62A 11.2: keep numpy<2 for ABI compatibility with the system-wide (TIDL) onnxruntime
+numpy

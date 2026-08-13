@@ -17,7 +17,7 @@
 
 SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 REPO_DIR="$(dirname "$SCRIPT_DIR")"
-VENV_DIR="${VENV_DIR:-${REPO_DIR}/.venv}"
+VENV_DIR="${VENV_DIR:-${HOME}/venv/modelzoo}"
 
 # Activate venv if not already active
 if [ -z "$VIRTUAL_ENV" ] && [ -f "${VENV_DIR}/bin/activate" ]; then
@@ -37,9 +37,9 @@ fi
 [ -z "$TARGET_IP" ] && TARGET_IP=0.0.0.0
 export TARGET_IP
 
-# SOC defaults to am62a — exported so the Jupyter kernel inherits it
+# SOC defaults to am62d — exported so the Jupyter kernel inherits it
 # (notebooks read os.environ["SOC"] to locate TIDL artifacts)
-export SOC="${SOC:-am62a}"
+export SOC="${SOC:-am62d}"
 
 TOKEN="tidl"
 echo -e "\033[1;32m================================================================\033[0m"
@@ -67,12 +67,13 @@ cat > "$WORKSPACE_FILE" << 'EOF'
           "type": "tab-area",
           "currentIndex": 0,
           "widgets": [
+            "notebook:gcrn_se/gcrn_inference.ipynb",
             "notebook:gtcrn_se/gtcrn_inference.ipynb",
             "notebook:vggish11_sc/vggish_inference.ipynb",
             "notebook:yamnet_sc/yamnet_inference.ipynb"
           ]
         },
-        "current": "notebook:gtcrn_se/gtcrn_inference.ipynb"
+        "current": "notebook:gcrn_se/gcrn_inference.ipynb"
       },
       "down": {
         "size": 0,
@@ -100,6 +101,12 @@ cat > "$WORKSPACE_FILE" << 'EOF'
       "relativeSizes": [0.2, 0.8, 0],
       "top": {
         "simpleVisibility": true
+      }
+    },
+    "notebook:gcrn_se/gcrn_inference.ipynb": {
+      "data": {
+        "path": "gcrn_se/gcrn_inference.ipynb",
+        "factory": "Notebook"
       }
     },
     "notebook:gtcrn_se/gtcrn_inference.ipynb": {
@@ -141,4 +148,8 @@ jupyter-lab \
     --no-browser \
     --allow-root \
     --IdentityProvider.token="$TOKEN" \
-    --ServerApp.terminado_settings='{"shell_command": ["/bin/bash", "-l"]}'
+    --ServerApp.terminado_settings='{"shell_command": ["/bin/bash", "-l"]}' \
+    --FileCheckpoints.checkpoint_dir=/tmp/jupyter_checkpoints
+    # ^ keep root-owned autosave checkpoints in EVM-local /tmp, not the NFS-shared
+    #   repo — otherwise they land as root and block the host user from opening notebooks.
+
