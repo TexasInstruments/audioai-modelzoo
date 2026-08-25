@@ -24,10 +24,10 @@ fi
 
 # Model files to download
 MODELS=(
-    "vggish11_20250324-1807_ptq.onnx"
-    "yamnet_combined.onnx"
-    "gtcrn_dns3.onnx"
+    "vggish11.onnx"
+    "yamnet.onnx"
     "gcrn_fixed_4sec.onnx"
+    "gtcrn_dns3.onnx"
 )
 
 # Configuration

@@ -52,7 +52,7 @@ SOC = os.environ.get("SOC", "am62d")   # GCRN is AM62D-only; default rather than
 
 # edgeai-tidlrunner artifact directory name (under model_artifacts/<TIDL_VER>/<SOC>/).
 DEFAULT_ARTIFACT_NAME = (
-    "ase-0201_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_fixed_4sec_onnx_cf12_ci2"
+    "ase-0201_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_fixed_4sec_onnx"
 )
 REPORT_FILENAME = "gcrn-benchmark.md"
 

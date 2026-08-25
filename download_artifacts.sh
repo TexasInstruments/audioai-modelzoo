@@ -24,9 +24,9 @@ fi
 
 # Artifact files to download [TODO]
 ARTIFACTS=(
-    # "vggish11_20250324-1807_ptq_int8.tar.gz"
-    # "yamnet_combined_int8.tar.gz"
-    "ase-0201_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_fixed_4sec_onnx_cf12_ci2.tar.gz"
+    "ac-0101_tvmrt_audio_classification_urbansound8k_vggish11_onnx.tar.gz"
+    "ac-0201_tvmrt_audio_classification_urbansound8k_yamnet_onnx.tar.gz"
+    "ase-0201_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_fixed_4sec_onnx.tar.gz"
 )
 
 # Configuration

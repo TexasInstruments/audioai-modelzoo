@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """
-VGGish Audio Classification Inference Script
+VGGish11 Audio Classification Inference Script (TVM + TIDL)
 
-End-to-end audio inference pipeline for VGGish on TI devices using TIDL.
-This script processes an input audio file and runs inference using ONNX Runtime
-with TIDLExecutionProvider for hardware acceleration.
+End-to-end audio classification pipeline for VGGish11 (UrbanSound8K) on TI devices,
+using the TVM ``graph_executor`` runtime backed by the TIDL-offloaded compiled
+artifacts. The whole model is a single TIDL subgraph, so TVM drives it on the ARM CPU
+while the C7x offload happens transparently inside the loaded shared object.
 
 Usage:
-    python3 vggish_infer_audio.py --audio-file sample_wav/dog_bark.wav
-    python3 vggish_infer_audio.py --audio-file sample_wav/street_music.wav
+    python3 vggish_infer_audio.py --audio-file sample_wav/139951-9-0-9.wav
+
+On the AM62D EVM (aarch64) no special environment is needed. For x86 host emulation the
+TVM x86 TIDL tools must be on LD_LIBRARY_PATH *before* Python starts (the TVM runtime
+dlopen's them at module-load time):
+
+    export LD_LIBRARY_PATH=$(python3 -c 'import os,tvm;print(os.path.dirname(tvm.__file__))')/3rdparty/x86_tidl_tools/AM62D:$LD_LIBRARY_PATH
 """
 
 import argparse
@@ -19,9 +25,9 @@ import time
 from pathlib import Path
 
 import numpy as np
-import onnxruntime as ort
 
 from audio_processing import preprocess_audio_waveform, log_mel_spectrogram
+
 
 def load_version_config():
     """Load and parse TIDL_VER from VERSION file."""
@@ -30,8 +36,8 @@ def load_version_config():
         raise FileNotFoundError(f"VERSION file not found at: {version_file}")
 
     config = dict(
-        line.strip().split('=', 1) 
-        for line in version_file.read_text().splitlines() 
+        line.strip().split('=', 1)
+        for line in version_file.read_text().splitlines()
         if line.strip() and not line.startswith('#')
     )
 
@@ -40,7 +46,15 @@ def load_version_config():
 
     return config['TIDL_VER']
 
+
 TIDL_VER = load_version_config()
+SOC = os.environ.get("SOC", "am62d")   # VGGish11 on TVM is AM62D-only; default rather than hard-fail
+
+# edgeai-tidlrunner artifact directory name (under model_artifacts/<TIDL_VER>/<SOC>/).
+DEFAULT_ARTIFACT_NAME = "ac-0101_tvmrt_audio_classification_urbansound8k_vggish11_onnx"
+
+WORK_DIR = Path(__file__).parent.parent.parent.resolve()
+DEFAULT_ARTIFACTS = WORK_DIR / 'model_artifacts' / TIDL_VER / SOC / DEFAULT_ARTIFACT_NAME / 'artifacts'
 
 # Audio processing configuration for VGGish
 AUDIO_CONFIG_DEFAULT = {
@@ -67,61 +81,90 @@ CLASS_LABELS = {
     "9": "Street music"
 }
 
-# Environment setup
-if not (SOC := os.environ.get("SOC")):
-    sys.exit("Error: SOC environment variable is not defined")
 
-# Default model for inferenceython3 vggish_infer_audio.py
-DEFAULT_MODEL = 'vggish11_20250324-1807_ptq'
+def resolve_artifacts(artifacts_dir):
+    """Return (graph_path, lib_path, params_path) for the current machine.
 
-def get_benchmark_output(benchmark):
-    """Extract and compute benchmark metrics from TIDL benchmark data.
-    
-    Returns:
-        tuple: (total_time_ms, proc_time_ms, copy_time_ms, ddr_read_mb, ddr_write_mb)
+    The edgeai-tidlrunner layout ships per-arch ``deploy_lib.so.evm`` (aarch64) /
+    ``deploy_lib.so.pc`` (x86) with matching ``deploy_graph.json.{evm,pc}`` and
+    ``deploy_param.params.{evm,pc}``. The bare ``deploy_lib.so`` symlink points at the
+    ``.pc`` x86 build, so the ``.evm``/``.pc`` suffix is selected *explicitly* — loading
+    the default symlink on the EVM would load the wrong architecture.
     """
-    proc_time = copy_time = cp_in_time = cp_out_time = 0
-    subgraph_ids = []
-    
-    # Extract subgraph IDs from benchmark keys
-    for stat in benchmark.keys():
-        if 'proc_start' in stat:
-            subgraph_id = stat.split("ts:subgraph_")[1].split("_proc_start")[0]
-            subgraph_ids.append(subgraph_id)
-    
-    # Accumulate timing metrics for each subgraph
-    for subgraph_id in subgraph_ids:
-        proc_time += (
-            benchmark[f'ts:subgraph_{subgraph_id}_proc_end'] - 
-            benchmark[f'ts:subgraph_{subgraph_id}_proc_start']
-        )
-        cp_in_time += (
-            benchmark[f'ts:subgraph_{subgraph_id}_copy_in_end'] - 
-            benchmark[f'ts:subgraph_{subgraph_id}_copy_in_start']
-        )
-        cp_out_time += (
-            benchmark[f'ts:subgraph_{subgraph_id}_copy_out_end'] - 
-            benchmark[f'ts:subgraph_{subgraph_id}_copy_out_start']
+    w = Path(artifacts_dir)
+    if not w.is_dir():
+        raise FileNotFoundError(f"artifacts directory not found: {w}")
+
+    suf = ".evm" if platform.machine() == "aarch64" else ".pc"
+    graph = w / f"deploy_graph.json{suf}"
+    lib = w / f"deploy_lib.so{suf}"
+    params = w / f"deploy_param.params{suf}"
+    for p in (graph, lib, params):
+        if not p.exists():
+            raise FileNotFoundError(f"missing artifact {p.name!r} in {w}")
+    return graph, lib, params
+
+
+def check_tidl_env():
+    """On x86, verify the TVM x86 TIDL tools are on LD_LIBRARY_PATH; no-op on aarch64.
+
+    TVM's runtime dlopen's ``libvx_tidl_rt.so`` when the compiled module is loaded, and
+    the dynamic loader reads LD_LIBRARY_PATH only at process start — so it must be set
+    *before* Python launches. On the aarch64 EVM the real C7x is used (no host-emu libs).
+    """
+    if platform.machine() == "aarch64":
+        return
+    import tvm  # only needed to locate the bundled x86 tools
+    tools_dir = Path(tvm.__file__).parent / "3rdparty" / "x86_tidl_tools" / "AM62D"
+    if tools_dir.is_dir() and str(tools_dir) not in os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep):
+        raise RuntimeError(
+            f"x86 TIDL tools not on LD_LIBRARY_PATH ({tools_dir}); TVM cannot dlopen "
+            f"libvx_tidl_rt.so. Export it before launching Python:\n"
+            f"    export LD_LIBRARY_PATH={tools_dir}:$LD_LIBRARY_PATH"
         )
 
-    copy_time = cp_in_time + cp_out_time if len(subgraph_ids) == 1 else 0
-    total_time = benchmark['ts:run_end'] - benchmark['ts:run_start']
 
-    # Check if DDR stats are available (ARM platform)
-    ddr_read = benchmark.get('ddr:read_end', 0) - benchmark.get('ddr:read_start', 0)
-    ddr_write = benchmark.get('ddr:write_end', 0) - benchmark.get('ddr:write_start', 0)
+def load_session(artifacts_dir):
+    """Load a TVM graph_executor session from the compiled TIDL artifacts."""
+    check_tidl_env()
 
-    # Return in ms and MB
-    return total_time / 1e6, proc_time / 1e6, copy_time / 1e6, ddr_read / 1e6, ddr_write / 1e6
+    import tvm
+    from tvm.contrib import graph_executor
+
+    graph_path, lib_path, params_path = resolve_artifacts(artifacts_dir)
+
+    graph = graph_path.read_text()
+    # load_module infers the loader from the file extension; the ``.evm``/``.pc`` libs
+    # do not end in ``.so``, so pass the shared-object format explicitly.
+    lib = tvm.runtime.load_module(str(lib_path), "so")
+    params = bytearray(params_path.read_bytes())
+
+    sess = graph_executor.create(graph, lib, tvm.cpu())
+    sess.load_params(params)
+    return sess
+
+
+def make_infer_fn(sess):
+    """Build an infer_fn(x) -> logits closure bound to the given TVM graph_executor session.
+
+    The graph has two outputs (logits [1,10] and a 512-d embedding); only the logits
+    (output 0) are used for classification.
+    """
+    def infer_fn(x):
+        sess.set_input(0, x.astype(np.float32))
+        sess.run()
+        return sess.get_output(0).asnumpy()
+    return infer_fn
+
 
 def preprocess_audio_to_features(audio_path, config):
     """Process audio file to extract features suitable for model input.
-    
+
     Returns:
         tuple: (mel_spectrogram_features, audio_duration)
     """
     import soundfile as sf
-    
+
     print(f"\nProcessing audio file: {audio_path}")
 
     # Get original audio duration before preprocessing
@@ -137,12 +180,13 @@ def preprocess_audio_to_features(audio_path, config):
     )
     mel_spec = log_mel_spectrogram(waveform, config)
     preprocessing_time_ms = (time.time() - start_time) * 1000
-    
+
     print(f"  Waveform shape: {waveform.shape}")
     print(f"  Log mel spectrogram shape: {mel_spec.shape}")
     print(f"  Total preprocessing time: {preprocessing_time_ms:.2f} ms")
 
     return mel_spec.cpu().numpy(), original_duration
+
 
 def format_class_name(idx):
     """Format class index with name from built-in class labels."""
@@ -150,26 +194,26 @@ def format_class_name(idx):
     class_name = CLASS_LABELS.get(str_idx)
     return f"Class {idx} ({class_name})" if class_name else f"Class {idx}"
 
-def softmax(x):
-    """Apply softmax function to input array."""
-    exp_x = np.exp(x - np.max(x))  # Subtract max for numerical stability
-    return exp_x / exp_x.sum()
 
-def generate_prediction_report(result_softmax, sorted_indices):
-    """Generate and display prediction report."""
+def generate_prediction_report(logits, sorted_indices):
+    """Generate and display prediction report.
+
+    Scores are the raw model logits. softmax is monotonic (same denominator for every
+    class, exp() increasing), so it cannot reorder classes — rank on the logits directly.
+    """
     top_indices = sorted_indices[:5]
     prediction_results = {"top_predictions": [], "all_predictions": []}
 
-    print("\nTop predictions (softmax probabilities):")
+    print("\nTop predictions (raw logits):")
     for i, idx in enumerate(top_indices):
-        confidence = result_softmax[idx]
+        score = logits[idx]
         class_info = format_class_name(idx)
 
-        print(f"  {i+1}. {class_info}: {confidence:.6f}")
+        print(f"  {i+1}. {class_info}: {score:.6f}")
         prediction_results["top_predictions"].append({
             "rank": i+1, "class_index": int(idx),
             "class_name": CLASS_LABELS.get(str(idx), "Unknown"),
-            "confidence": float(confidence)
+            "score": float(score)
         })
 
     # Store all predictions in the dictionary
@@ -177,234 +221,107 @@ def generate_prediction_report(result_softmax, sorted_indices):
         prediction_results["all_predictions"].append({
             "rank": i+1, "class_index": int(idx),
             "class_name": CLASS_LABELS.get(str(idx), "Unknown"),
-            "confidence": float(result_softmax[idx])
+            "score": float(logits[idx])
         })
 
     return prediction_results
 
-def generate_benchmark_report(sess, inference_time):
-    """Generate and display benchmark report."""
-    benchmark_dict = sess.get_TI_benchmark_data()
-    total_time, subgraph_proc_time, copy_time, ddr_read, ddr_write = get_benchmark_output(benchmark_dict)
 
-    # Store and display benchmark results
-    benchmark_results = {
-        "total_time_ms": float(total_time),
-        "processing_time_ms": float(subgraph_proc_time),
-        "copy_time_ms": float(copy_time),
-        "ddr_read_MBs": float(ddr_read),
-        "ddr_write_MBs": float(ddr_write),
-        "inference_time_ms": float(inference_time)
-    }
-
-    print("\nTIDL Performance:")
-    print(f"  Total time: {total_time:.2f} ms")
-    print(f"  Processing time: {subgraph_proc_time:.2f} ms")
-    print(f"  Copy time: {copy_time:.2f} ms")
-    print(f"  Inference time: {inference_time:.2f} ms")
-    if ddr_read > 0 or ddr_write > 0:
-        print(f"  DDR read: {ddr_read:.2f} MB/s, DDR write: {ddr_write:.2f} MB/s")
-
-    return benchmark_results
-
-def generate_summary_report(prediction_results, benchmark_results, audio_duration, 
-                           model_name=None, tensor_bits=None, audio_filename=None):
+def generate_summary_report(prediction_results, benchmark_results, audio_duration,
+                           artifact_name=None, audio_filename=None):
     """Generate standardized summary report for both CLI and notebook."""
     separator = "=" * 70
     print(f"\n{separator}")
     print("VGGISH11 INFERENCE SUMMARY")
     print(separator)
-    
+
     if audio_filename:
         print(f"\nAudio File: {audio_filename}")
-    if model_name and tensor_bits:
-        print(f"Model: {model_name} (int{tensor_bits})")
+    if artifact_name:
+        print(f"Artifacts: {artifact_name}")
     print(f"Audio Duration: {audio_duration:.2f} seconds")
-    
+
     # Top prediction
     if prediction_results and len(prediction_results['top_predictions']) > 0:
         top_pred = prediction_results['top_predictions'][0]
-        print(f"Top Class: {top_pred['class_name']} (Class {top_pred['class_index']}) - Confidence: {top_pred['confidence']:.6f}")
-    
+        print(f"Top Class: {top_pred['class_name']} (Class {top_pred['class_index']}) - Score: {top_pred['score']:.6f}")
+
     # Performance metrics
-    process_time_ms = max(
-        benchmark_results['inference_time_ms'], 
-        benchmark_results['processing_time_ms']
-    )
-    rtf = process_time_ms / 1000 / audio_duration
-    
-    print(f"\nPerformance:")
-    print(f"  Inference: {benchmark_results['inference_time_ms']:.2f} ms (TIDL: {benchmark_results['processing_time_ms']:.2f} ms, Copy: {benchmark_results['copy_time_ms']:.2f} ms)")
-    print(f"  Throughput: RTF = {rtf:.4f} ({process_time_ms/1000:.3f}s / {audio_duration:.2f}s)")
-    if benchmark_results['ddr_read_MBs'] > 0 or benchmark_results['ddr_write_MBs'] > 0:
-        print(f"  Memory: {benchmark_results['ddr_read_MBs']:.2f} MB/s read | {benchmark_results['ddr_write_MBs']:.2f} MB/s write")
+    inference_time_ms = benchmark_results['inference_time_ms']
+    rtf = inference_time_ms / 1000 / audio_duration
+
+    print("\nPerformance:")
+    print(f"  Inference: {inference_time_ms:.2f} ms")
+    print(f"  Throughput: RTF = {rtf:.4f} ({inference_time_ms/1000:.3f}s / {audio_duration:.2f}s)")
     print(f"{separator}")
 
-def generate_detailed_report(args, features, outputs, prediction_results, benchmark_results, 
-                            total_start_time, audio_duration):
-    """Generate detailed performance report."""
-    total_pipeline_time = time.time() - total_start_time
-    
-    if total_pipeline_time > 0:
-        inference_ratio = (benchmark_results["inference_time_ms"] / 1000) / total_pipeline_time * 100
-    else:
-        inference_ratio = 0
-    
-    preprocessing_ratio = 100 - inference_ratio
-    
-    # Use the larger value between inference_time_ms and processing_time_ms for RTF calculation
-    process_time_ms = max(
-        benchmark_results['inference_time_ms'], 
-        benchmark_results['processing_time_ms']
-    )
-    rtf = process_time_ms / 1000 / audio_duration
 
-    separator = "=" * 50
-    print(f"\n{separator}")
-    print("DETAILED PERFORMANCE REPORT")
-    print(separator)
-    print(f"Model: {args.model} (int{args.tensor_bits})")
-    print(f"Audio file: {os.path.basename(args.audio_file)}")
-    print(f"Feature shape: {features.shape}, Output shape: {outputs[0].shape}")
+def run_inference(infer_fn, features):
+    """Run VGGish11 inference on the extracted log-mel features.
 
-    total_pipeline_time_ms = total_pipeline_time * 1000
-    inference_time_ms = benchmark_results['inference_time_ms']
-    preprocessing_time_ms = total_pipeline_time_ms - inference_time_ms
-    
-    print("\nPipeline Time Breakdown:")
-    print(f"  Total pipeline time: {total_pipeline_time_ms:.2f} ms")
-    print(f"  Preprocessing time: {preprocessing_time_ms:.2f} ms")
-    print(f"  Inference time: {inference_time_ms:.2f} ms")
-    print(f"  Audio duration: {audio_duration:.2f} seconds")
-    print(f"  Real-time factor (RTF): {rtf:.4f} ({process_time_ms/1000:.3f}s / {audio_duration:.2f}s)")
+    Args:
+        infer_fn: callable(x[1,1,64,126] float32) -> logits[1,10], from make_infer_fn.
+        features: log-mel spectrogram of shape [1, 64, 126].
 
-    print("\nTop Recognized Class:")
-    if len(prediction_results["all_predictions"]) > 0:
-        pred = prediction_results["all_predictions"][0]
-        print(f"  {pred['class_name']} (Class {pred['class_index']}): {pred['confidence']:.6f}")
+    Returns:
+        tuple: (logits, prediction_results, benchmark_results)
+    """
+    # Model input is NCHW [1, 1, 64, 126]; preprocessing yields [1, 64, 126] -> add channel dim.
+    x = np.expand_dims(features, axis=1) if features.ndim == 3 else features
 
-    print(separator)
-
-def run_inference(sess, features):
-    """Run inference using the extracted features."""
-    DTYPE_MAPPING = {
-        'tensor(float)': np.float32,
-        'tensor(int64)': np.int64,
-        'tensor(uint8)': np.uint8
-    }
-    
-    input_details = sess.get_inputs()
-    input_dict = {}
-
-    # Prepare input tensor for the model
-    for input_detail in input_details:
-        target_dtype = DTYPE_MAPPING.get(input_detail.type, np.float32)
-        
-        if list(features.shape) == list(input_detail.shape):
-            input_dict[input_detail.name] = features.astype(target_dtype)
-        else:
-            print(f"Shape mismatch: features={features.shape}, model={input_detail.shape}")
-            try:
-                reshaped_features = np.reshape(features, input_detail.shape)
-                input_dict[input_detail.name] = reshaped_features.astype(target_dtype)
-                print(f"  Reshaped features to {input_detail.shape}")
-            except Exception as e:
-                sys.exit(f"  Failed to reshape: {e}")
-
-    # Run inference
     start_time = time.time()
-    outputs = sess.run(None, input_dict)
+    out = infer_fn(x)
     inference_time_ms = (time.time() - start_time) * 1000
-    print(f"Inference time: {inference_time_ms:.2f} ms, Output shape: {outputs[0].shape}")
+    print(f"Inference time: {inference_time_ms:.2f} ms, Output shape: {out.shape}")
 
-    # Process outputs
-    result = outputs[0]
-    if len(result.shape) == 2:
-        result = result[0]
+    logits = out[0] if out.ndim == 2 else out
+    sorted_indices = np.argsort(logits)[::-1]
 
-    # Apply softmax and get sorted indices
-    result_softmax = softmax(result)
-    sorted_indices = np.argsort(result_softmax)[::-1]
+    prediction_results = generate_prediction_report(logits, sorted_indices)
+    benchmark_results = {"inference_time_ms": float(inference_time_ms)}
 
-    # Generate reports
-    prediction_results = generate_prediction_report(result_softmax, sorted_indices)
-    benchmark_results = generate_benchmark_report(sess, inference_time_ms)
+    return logits, prediction_results, benchmark_results
 
-    return outputs, prediction_results, benchmark_results
 
 def main():
-    """Main entry point for VGGish audio inference pipeline."""
-    parser = argparse.ArgumentParser(description='VGGish11 Audio Inference Pipeline')
+    """Main entry point for VGGish11 audio inference pipeline."""
+    parser = argparse.ArgumentParser(description='VGGish11 Inference Pipeline (TVM + TIDL)')
     parser.add_argument('--audio-file', type=str, default='sample_wav/139951-9-0-9.wav', help='Path to input WAV audio file')
-    parser.add_argument('--model', type=str, default=DEFAULT_MODEL, help=f'Model name (default: {DEFAULT_MODEL})')
-    parser.add_argument('--tensor-bits', type=int, default=8, choices=[8, 16], help='Tensor bits for quantization (default: 8)')
-    parser.add_argument('--debug-level', type=int, default=0, choices=range(4), help='Debug level (0-3) for TIDL execution (default: 0)')
+    parser.add_argument('--artifacts', type=Path, default=DEFAULT_ARTIFACTS, help='Directory of TVM/TIDL deploy_* artifacts')
     args = parser.parse_args()
-
-    # Set up paths
-    work_dir = Path(__file__).parent.parent.parent.resolve()
-    base_artifacts_folder = work_dir / 'model_artifacts' / TIDL_VER / SOC
-    models_base_path = work_dir / 'models' / 'onnx'
 
     # Validate audio file exists
     audio_path = Path(args.audio_file)
     if not audio_path.exists():
         sys.exit(f"Error: Audio file '{args.audio_file}' not found")
 
-    # Use the default audio config
     config = AUDIO_CONFIG_DEFAULT
 
-    # Set environment variables for performance stats
-    os.environ["TIDL_RT_PERFSTATS"] = "1"
-    if platform.machine() == 'aarch64':
-        os.environ["TIDL_RT_DDR_STATS"] = "1"
-
-    # Validate model exists
-    model_path = models_base_path / f"{args.model}.onnx"
-    if not model_path.exists():
-        sys.exit(f"Error: Model file not found: {model_path}")
-
     # Process audio to extract features
-    total_start_time = time.time()
     features, audio_duration = preprocess_audio_to_features(args.audio_file, config)
 
-    # Set up inference session
-    artifacts_folder = base_artifacts_folder / f"{args.model}_int{args.tensor_bits}"
-    delegate_options = {
-        "artifacts_folder": str(artifacts_folder),
-        "debug_level": args.debug_level
-    }
-    session_options = ort.SessionOptions()
-    session_options.log_severity_level = 3
-    
-    print(f"\nRunning inference on model: {args.model}")
+    separator = "=" * 70
+    print(f"\n{separator}")
+    print(f"Machine: {platform.machine()}  SOC: {SOC}  TIDL_VER: {TIDL_VER}")
+    print(f"Artifacts folder: {args.artifacts}")
+    print("Loading TVM + TIDL session...")
+    print(separator)
 
-    # Create inference session and run
-    execution_providers = ['TIDLExecutionProvider', 'CPUExecutionProvider']
-    sess = None
     try:
-        sess = ort.InferenceSession(
-            str(model_path),
-            providers=execution_providers,
-            provider_options=[delegate_options, {}],
-            sess_options=session_options
-        )
-        outputs, prediction_results, benchmark_results = run_inference(sess, features)
+        sess = load_session(args.artifacts)
+        infer_fn = make_infer_fn(sess)
 
-        # Generate summary report
+        logits, prediction_results, benchmark_results = run_inference(infer_fn, features)
+
         generate_summary_report(
             prediction_results,
             benchmark_results,
             audio_duration,
-            model_name=args.model,
-            tensor_bits=args.tensor_bits,
+            artifact_name=Path(args.artifacts).parent.name,
             audio_filename=os.path.basename(args.audio_file)
         )
     except Exception as e:
         sys.exit(f"Error during inference: {e}")
-    finally:
-        if sess:
-            del sess
 
     print("\nVGGish audio inference completed successfully")
 
