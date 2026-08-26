@@ -22,7 +22,7 @@ if [ -z "${SOC}" ]; then
     SOC="${DEFAULT_SOC}"
 fi
 
-# Artifact files to download [TODO]
+# Artifact files to download
 ARTIFACTS=(
     "ac-0101_tvmrt_audio_classification_urbansound8k_vggish11_onnx.tar.gz"
     "ac-0201_tvmrt_audio_classification_urbansound8k_yamnet_onnx.tar.gz"
@@ -30,7 +30,7 @@ ARTIFACTS=(
 )
 
 # Configuration
-BASE_URL="https://software-dl.ti.com/jacinto7/esd/modelzoo/audioai/${TIDL_VER}/modelartifacts/${SOC}"
+BASE_URL="https://software-dl.ti.com/jacinto7/esd/modelzoo/${TIDL_VER}/modelartifacts/${SOC^^}"
 LOCAL_ARTIFACTS_DIR="$SCRIPT_DIR/model_artifacts/${TIDL_VER}/${SOC}"
 
 # Colors for better UI
