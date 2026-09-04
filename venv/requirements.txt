@@ -7,5 +7,10 @@ soundfile
 matplotlib
 notebook
 jupyterlab
-# AM62A 11.2: keep numpy<2 for ABI compatibility with the system-wide (TIDL) onnxruntime
 numpy
+# Upstream (non-TI) onnxruntime for gtcrn_se — the rootfs onnxruntime-tidl is built for
+# CPython <=3.12 and fails to import on the AM62D SDK 12.1 Python 3.14 rootfs
+# (undefined symbol: _PyThreadState_UncheckedGet). Installing here shadows it inside the
+# venv (--system-site-packages puts venv site-packages first on sys.path); harmless since
+# gcrn/yamnet/vggish use tvm, not onnxruntime.
+onnxruntime

@@ -1,12 +1,12 @@
 #!/bin/bash
 #
-# One-time native (no-Docker) venv setup for AudioAI ModelZoo on AM62A EVM.
+# One-time native (no-Docker) venv setup for AudioAI ModelZoo on AM62D EVM.
 #
 # Creates .venv/ in the repo root with --system-site-packages so the TIDL-enabled
-# onnxruntime and tflite_runtime from the Yocto rootfs (/usr/lib/python3.12/site-packages)
-# are accessible, while standard deps (torch, torchaudio, etc.) are pip-installed
-# directly into the venv. numpy<2 is pinned to stay ABI-compatible with the
-# system-built TIDL onnxruntime.
+# tvm runtime from the Yocto rootfs (/usr/lib/python3.14/site-packages) is accessible,
+# while standard deps (torch, torchaudio, onnxruntime, etc.) are pip-installed directly
+# into the venv. The pip-installed (upstream) onnxruntime shadows the rootfs
+# onnxruntime-tidl, which is ABI-broken on the Python 3.14 rootfs.
 #
 # Usage (on the EVM, from the repo root):
 #   ./venv/setup_venv.sh
@@ -29,29 +29,26 @@ echo "Venv:  $VENV_DIR"
 echo ""
 
 # --------------------------------------------------------------------------
-# 1. Sanity: TIDL onnxruntime must already exist in the system site-packages.
-#    This script is intended to run on the AM62A EVM with the Processor SDK rootfs.
+# 1. Sanity: the TIDL-enabled tvm runtime must already exist in the system site-packages.
+#    This script is intended to run on the AM62D EVM with the Processor SDK rootfs.
 # --------------------------------------------------------------------------
 SYS_SP="$(${SYS_PY} -c "
 import site, os
-matches = [p for p in site.getsitepackages() if os.path.isdir(os.path.join(p, 'onnxruntime'))]
+matches = [p for p in site.getsitepackages() if os.path.isdir(os.path.join(p, 'tvm'))]
 if matches:
     print(matches[0])
 " 2>/dev/null)"
 
 if [ -z "$SYS_SP" ]; then
-    echo "ERROR: system onnxruntime not found in any site-packages directory." >&2
-    echo "       This script must run on the AM62A EVM with the Processor SDK rootfs." >&2
-    echo "       (Expected: /usr/lib/python3.12/site-packages/onnxruntime)" >&2
+    echo "ERROR: system tvm not found in any site-packages directory." >&2
+    echo "       This script must run on the AM62D EVM with the Processor SDK rootfs." >&2
+    echo "       (Expected: /usr/lib/python3.14/site-packages/tvm)" >&2
     exit 1
 fi
-echo "System site-packages with TIDL onnxruntime: $SYS_SP"
+echo "System site-packages with TIDL tvm runtime: $SYS_SP"
 
 # --------------------------------------------------------------------------
-# 2. Create venv with --system-site-packages so the TIDL packages are visible.
-#    numpy<2 pip-installed into the venv shadows the system numpy (venv site-packages
-#    precede system paths in sys.path) while remaining ABI-compatible with the
-#    system-built TIDL onnxruntime.
+# 2. Create venv with --system-site-packages so the rootfs tvm runtime is visible.
 # --------------------------------------------------------------------------
 echo ""
 echo "--- Creating venv ---"
@@ -61,8 +58,8 @@ pip install --upgrade pip --quiet
 
 # --------------------------------------------------------------------------
 # 3. Install standard deps from venv/requirements.txt (torch, torchaudio,
-#    soundfile, matplotlib, notebook, jupyterlab, numpy<2).
-#    onnxruntime is intentionally absent — it comes from the system rootfs.
+#    soundfile, matplotlib, notebook, jupyterlab, numpy, onnxruntime).
+#    tvm is intentionally absent — it comes from the system rootfs.
 # --------------------------------------------------------------------------
 echo ""
 echo "--- Installing dependencies (this may take several minutes) ---"
@@ -84,13 +81,17 @@ print('  jupyterlab     OK')
 "
 
 python -c "
+import tvm
+print('  tvm            ', tvm.__version__)
+"
+
+python -c "
 import onnxruntime as ort
-providers = ort.get_available_providers()
-print('  onnxruntime    ', ort.__version__)
-print('  providers      ', providers)
-assert 'TIDLExecutionProvider' in providers, \
-    'TIDLExecutionProvider not found! Check that system onnxruntime is the TIDL-enabled build.'
-print('  TIDLExecutionProvider: OK')
+print('  onnxruntime    ', ort.__version__, ort.__file__)
+assert '${VENV_DIR}' in ort.__file__, \
+    'onnxruntime is not the venv-installed (upstream) build! Check that it shadows the rootfs onnxruntime-tidl.'
+assert 'CPUExecutionProvider' in ort.get_available_providers()
+print('  onnxruntime is the venv (upstream) build: OK')
 "
 
 python -c "import tflite_runtime; print('  tflite_runtime OK')" 2>/dev/null \
@@ -98,11 +99,11 @@ python -c "import tflite_runtime; print('  tflite_runtime OK')" 2>/dev/null \
 
 # --------------------------------------------------------------------------
 # 5. Hint about models/artifacts if not yet downloaded.
-#    The gtcrn demo is CPU-only, but the vggish/yamnet (TIDL) demos load compiled
+#    The gtcrn demo is CPU-only, but the gcrn/vggish/yamnet (TIDL) demos load compiled
 #    artifacts from model_artifacts/${TIDL_VER}/${SOC} (TIDL_VER comes from VERSION,
-#    sourced above; SOC defaults to am62a — same default the launcher uses).
+#    sourced above; SOC defaults to DEFAULT_SOC from VERSION, same default the launcher uses).
 # --------------------------------------------------------------------------
-SOC_CHK="${SOC:-am62a}"
+SOC_CHK="${SOC:-$DEFAULT_SOC}"
 ARTIFACTS_DIR="${REPO_DIR}/model_artifacts/${TIDL_VER}/${SOC_CHK}"
 
 if [ ! -d "${REPO_DIR}/models/onnx" ] || [ -z "$(ls -A "${REPO_DIR}/models/onnx" 2>/dev/null)" ]; then

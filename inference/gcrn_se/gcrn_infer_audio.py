@@ -47,7 +47,7 @@ def load_version_config():
     return config['TIDL_VER']
 
 
-TIDL_VER = load_version_config()
+TIDL_VER = os.environ.get("TIDL_VER") or load_version_config()
 SOC = os.environ.get("SOC", "am62d")   # GCRN is AM62D-only; default rather than hard-fail
 
 # edgeai-tidlrunner artifact directory name (under model_artifacts/<TIDL_VER>/<SOC>/).

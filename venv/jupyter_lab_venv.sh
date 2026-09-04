@@ -4,7 +4,11 @@
 #
 # Launches Jupyter Lab from the native .venv with:
 # - Simple token authentication (token='tidl')
-# - Auto-opens three inference notebooks in tabs
+# - Auto-opens one inference notebook (others are one click away in the file
+#   browser); each open notebook starts its own kernel, and concurrent kernels
+#   contend for the EVM's 4 cores, which visibly inflates ONNX Runtime / TIDL
+#   inference timing reported in the notebooks (~2x). Keeping only one notebook
+#   open by default avoids skewing the benchmark numbers.
 # - Disables news notification popup
 #
 # Usage (on the EVM, from the repo root or inference/):
@@ -52,7 +56,8 @@ echo ""
 # Hash 37a8 is derived from "file://" + /root/tidl/audioai-modelzoo/inference
 cd "${REPO_DIR}/inference"
 
-# Create workspace configuration to auto-open the three notebooks
+# Create workspace configuration to auto-open a single notebook (see note above
+# on why only one — avoids multi-kernel CPU contention skewing benchmark timing)
 WORKSPACE_DIR=~/.jupyter/lab/workspaces
 mkdir -p "$WORKSPACE_DIR"
 
@@ -67,10 +72,7 @@ cat > "$WORKSPACE_FILE" << 'EOF'
           "type": "tab-area",
           "currentIndex": 0,
           "widgets": [
-            "notebook:gcrn_se/gcrn_inference.ipynb",
-            "notebook:gtcrn_se/gtcrn_inference.ipynb",
-            "notebook:vggish11_sc/vggish_inference.ipynb",
-            "notebook:yamnet_sc/yamnet_inference.ipynb"
+            "notebook:gcrn_se/gcrn_inference.ipynb"
           ]
         },
         "current": "notebook:gcrn_se/gcrn_inference.ipynb"
@@ -106,24 +108,6 @@ cat > "$WORKSPACE_FILE" << 'EOF'
     "notebook:gcrn_se/gcrn_inference.ipynb": {
       "data": {
         "path": "gcrn_se/gcrn_inference.ipynb",
-        "factory": "Notebook"
-      }
-    },
-    "notebook:gtcrn_se/gtcrn_inference.ipynb": {
-      "data": {
-        "path": "gtcrn_se/gtcrn_inference.ipynb",
-        "factory": "Notebook"
-      }
-    },
-    "notebook:vggish11_sc/vggish_inference.ipynb": {
-      "data": {
-        "path": "vggish11_sc/vggish_inference.ipynb",
-        "factory": "Notebook"
-      }
-    },
-    "notebook:yamnet_sc/yamnet_inference.ipynb": {
-      "data": {
-        "path": "yamnet_sc/yamnet_inference.ipynb",
         "factory": "Notebook"
       }
     }

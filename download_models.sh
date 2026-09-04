@@ -22,17 +22,17 @@ if [ -z "${SOC}" ]; then
     SOC="${DEFAULT_SOC}"
 fi
 
-# Model files to download
-MODELS=(
-    "vggish11.onnx"
-    "yamnet.onnx"
-    "gcrn_fixed_4sec.onnx"
-    "gtcrn_dns3.onnx"
+# Artifact files to download
+ARTIFACTS=(
+    "ac-0101_tvmrt_audio_classification_urbansound8k_vggish11_onnx.tar.gz"
+    "ac-0201_tvmrt_audio_classification_urbansound8k_yamnet_onnx.tar.gz"
+    "ase-0100_onnxrt_speech_enhancement_voicebank_demand_16k_gtcrn_dns3_onnx.tar.gz"
+    "ase-0201_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_fixed_4sec_onnx.tar.gz"
 )
 
 # Configuration
-BASE_URL="https://software-dl.ti.com/jacinto7/esd/modelzoo/audioai/models/onnx"
-LOCAL_MODELS_DIR="$SCRIPT_DIR/models/onnx"
+BASE_URL="https://software-dl.ti.com/jacinto7/esd/modelzoo/${TIDL_VER}/modelartifacts/${SOC^^}"
+LOCAL_ARTIFACTS_DIR="$SCRIPT_DIR/model_artifacts/${TIDL_VER}/${SOC}"
 
 # Colors for better UI
 RED='\033[0;31m'
@@ -55,28 +55,76 @@ ensure_dir() {
     fi
 }
 
-# Function to display models menu
-display_models_menu() {
+# Function to extract archive
+extract_archive() {
+    local file="$1"
+    local dir="$2"
+
+    print_color $CYAN "Extracting: $(basename "$file")"
+
+    case "$file" in
+        *.tar.gz|*.tgz)
+            if tar -xzf "$file" -C "$dir"; then
+                print_color $GREEN "✓ Extracted: $(basename "$file")"
+                rm -f "$file"
+                print_color $YELLOW "Removed archive: $(basename "$file")"
+                return 0
+            else
+                print_color $RED "✗ Failed to extract: $(basename "$file")"
+                return 1
+            fi
+            ;;
+        *.zip)
+            if unzip -q "$file" -d "$dir"; then
+                print_color $GREEN "✓ Extracted: $(basename "$file")"
+                rm -f "$file"
+                print_color $YELLOW "Removed archive: $(basename "$file")"
+                return 0
+            else
+                print_color $RED "✗ Failed to extract: $(basename "$file")"
+                return 1
+            fi
+            ;;
+        *.tar)
+            if tar -xf "$file" -C "$dir"; then
+                print_color $GREEN "✓ Extracted: $(basename "$file")"
+                rm -f "$file"
+                print_color $YELLOW "Removed archive: $(basename "$file")"
+                return 0
+            else
+                print_color $RED "✗ Failed to extract: $(basename "$file")"
+                return 1
+            fi
+            ;;
+        *)
+            print_color $YELLOW "No extraction needed for: $(basename "$file")"
+            return 0
+            ;;
+    esac
+}
+
+# Function to display artifacts menu
+display_artifacts_menu() {
     local selected=()
 
-    # Initialize all models as selected
-    for ((i=0; i<${#MODELS[@]}; i++)); do
+    # Initialize all artifacts as selected
+    for ((i=0; i<${#ARTIFACTS[@]}; i++)); do
         selected[i]=1
     done
 
     while true; do
         clear
         print_color $BLUE "╔══════════════════════════════════════════════════════════════════╗"
-        print_color $BLUE "║                    AudioAI ModelZoo Downloader                   ║"
+        print_color $BLUE "║                AudioAI Artifacts Downloader                      ║"
         print_color $BLUE "╚══════════════════════════════════════════════════════════════════╝"
         echo
         print_color $CYAN "TIDL Version: $TIDL_VER | SoC: $SOC"
         echo
-        print_color $CYAN "Available Models (✓ = selected, ✗ = deselected):"
+        print_color $CYAN "Available Artifacts (✓ = selected, ✗ = deselected):"
         echo
 
-        for ((i=0; i<${#MODELS[@]}; i++)); do
-            local model="${MODELS[i]}"
+        for ((i=0; i<${#ARTIFACTS[@]}; i++)); do
+            local artifact="${ARTIFACTS[i]}"
             local status="✗"
             local color=$RED
 
@@ -85,15 +133,15 @@ display_models_menu() {
                 color=$GREEN
             fi
 
-            printf "${color}[%2d] %s %s${NC}\n" $((i+1)) "$status" "$model"
+            printf "${color}[%2d] %s %s${NC}\n" $((i+1)) "$status" "$artifact"
         done
 
         echo
         print_color $YELLOW "Commands:"
-        print_color $YELLOW "  [number]     - Toggle selection for model"
-        print_color $YELLOW "  a            - Select all models"
-        print_color $YELLOW "  n            - Deselect all models"
-        print_color $YELLOW "  d            - Download selected models"
+        print_color $YELLOW "  [number]     - Toggle selection for artifact"
+        print_color $YELLOW "  a            - Select all artifacts"
+        print_color $YELLOW "  n            - Deselect all artifacts"
+        print_color $YELLOW "  d            - Download selected artifacts"
         print_color $YELLOW "  q            - Quit"
         echo
         read -p "Enter your choice: " choice
@@ -101,7 +149,7 @@ display_models_menu() {
         case "$choice" in
             [1-9]|[1-9][0-9]|[1-9][0-9][0-9])
                 local idx=$((choice-1))
-                if [ $idx -ge 0 ] && [ $idx -lt ${#MODELS[@]} ]; then
+                if [ $idx -ge 0 ] && [ $idx -lt ${#ARTIFACTS[@]} ]; then
                     if [ "${selected[idx]}" -eq 1 ]; then
                         selected[idx]=0
                     else
@@ -110,28 +158,28 @@ display_models_menu() {
                 fi
                 ;;
             a|A)
-                for ((i=0; i<${#MODELS[@]}; i++)); do
+                for ((i=0; i<${#ARTIFACTS[@]}; i++)); do
                     selected[i]=1
                 done
                 ;;
             n|N)
-                for ((i=0; i<${#MODELS[@]}; i++)); do
+                for ((i=0; i<${#ARTIFACTS[@]}; i++)); do
                     selected[i]=0
                 done
                 ;;
             d|D)
-                local selected_models=()
-                for ((i=0; i<${#MODELS[@]}; i++)); do
+                local selected_artifacts=()
+                for ((i=0; i<${#ARTIFACTS[@]}; i++)); do
                     if [ "${selected[i]}" -eq 1 ]; then
-                        selected_models+=("${MODELS[i]}")
+                        selected_artifacts+=("${ARTIFACTS[i]}")
                     fi
                 done
 
-                if [ ${#selected_models[@]} -eq 0 ]; then
-                    print_color $RED "No models selected for download!"
+                if [ ${#selected_artifacts[@]} -eq 0 ]; then
+                    print_color $RED "No artifacts selected for download!"
                     read -p "Press Enter to continue..."
                 else
-                    download_models "${selected_models[@]}"
+                    download_artifacts "${selected_artifacts[@]}"
                     return
                 fi
                 ;;
@@ -149,8 +197,8 @@ display_models_menu() {
 
 # Function to list download URLs
 list_urls() {
-    for model in "${MODELS[@]}"; do
-        echo "$BASE_URL/$model"
+    for artifact in "${ARTIFACTS[@]}"; do
+        echo "$BASE_URL/$artifact"
     done
 }
 
@@ -168,50 +216,60 @@ download_file() {
     fi
 }
 
-# Function to download selected models
-download_models() {
-    local models=("$@")
+# Function to download selected artifacts
+download_artifacts() {
+    local artifacts=("$@")
     local success_count=0
     local fail_count=0
 
     echo
-    print_color $CYAN "Starting download of ${#models[@]} model(s)..."
+    print_color $CYAN "Starting download of ${#artifacts[@]} artifact(s)..."
     echo
 
-    ensure_dir "$LOCAL_MODELS_DIR"
+    ensure_dir "$LOCAL_ARTIFACTS_DIR"
 
-    for model in "${models[@]}"; do
-        local local_path="$LOCAL_MODELS_DIR/$model"
-        local remote_url="$BASE_URL/$model"
+    for artifact in "${artifacts[@]}"; do
+        local local_path="$LOCAL_ARTIFACTS_DIR/$artifact"
+        local remote_url="$BASE_URL/$artifact"
 
-        print_color $YELLOW "Downloading: $model"
+        print_color $YELLOW "Downloading: $artifact"
         print_color $CYAN "  From: $remote_url"
 
+        local download_success=0
         if download_file "$remote_url" "$local_path"; then
             if [ -s "$local_path" ]; then
-                print_color $GREEN "✓ Downloaded: $model"
+                download_success=1
+                print_color $GREEN "✓ Downloaded: $artifact"
+            else
+                print_color $RED "✗ Downloaded file is empty: $artifact"
+                rm -f "$local_path"
+            fi
+        else
+            print_color $RED "✗ Failed to download: $artifact"
+            rm -f "$local_path"
+        fi
+
+        if [ $download_success -eq 1 ]; then
+            if extract_archive "$local_path" "$LOCAL_ARTIFACTS_DIR"; then
                 ((success_count++))
             else
-                print_color $RED "✗ Downloaded file is empty: $model"
-                rm -f "$local_path"
                 ((fail_count++))
             fi
         else
-            print_color $RED "✗ Failed to download: $model"
-            rm -f "$local_path"
             ((fail_count++))
         fi
+
         echo
     done
 
     print_color $GREEN "Download process completed!"
-    print_color $CYAN "Models saved to: $LOCAL_MODELS_DIR"
+    print_color $CYAN "Artifacts saved to: $LOCAL_ARTIFACTS_DIR"
     print_color $CYAN "Summary: $success_count succeeded, $fail_count failed"
 }
 
 # Main execution
 main() {
-    print_color $BLUE "AudioAI ModelZoo Downloader"
+    print_color $BLUE "AudioAI Artifacts Downloader"
     print_color $BLUE "============================"
     echo
 
@@ -221,21 +279,21 @@ main() {
         exit 1
     fi
 
-    # Non-interactive mode: download all models
+    # Non-interactive mode: download all artifacts
     if [ "$NON_INTERACTIVE" = true ]; then
-        print_color $CYAN "Non-interactive mode: downloading all ${#MODELS[@]} model(s)..."
+        print_color $CYAN "Non-interactive mode: downloading all ${#ARTIFACTS[@]} artifact(s)..."
         print_color $CYAN "TIDL Version: $TIDL_VER | SoC: $SOC"
         echo
-        for model in "${MODELS[@]}"; do
-            print_color $GREEN "  → $model"
+        for artifact in "${ARTIFACTS[@]}"; do
+            print_color $GREEN "  → $artifact"
         done
         echo
-        download_models "${MODELS[@]}"
+        download_artifacts "${ARTIFACTS[@]}"
         return
     fi
 
     # Interactive mode
-    display_models_menu
+    display_artifacts_menu
 }
 
 # Parse command line arguments
@@ -253,8 +311,8 @@ while [[ $# -gt 0 ]]; do
             exit 0
             ;;
         -h|--help)
-            print_color $BLUE "AudioAI ModelZoo Downloader"
-            print_color $BLUE "==========================="
+            print_color $BLUE "AudioAI Artifacts Downloader"
+            print_color $BLUE "============================"
             echo
             print_color $YELLOW "Usage: $0 [OPTIONS]"
             print_color $YELLOW "       $0 -h|--help"
@@ -264,17 +322,17 @@ while [[ $# -gt 0 ]]; do
             print_color $CYAN "  SoC: $SOC"
             echo
             print_color $CYAN "Options:"
-            print_color $CYAN "  -y, --yes            Non-interactive mode, download all models"
-            print_color $CYAN "  --list-urls          Print download URLs for all models"
+            print_color $CYAN "  -y, --yes            Non-interactive mode, download all artifacts"
+            print_color $CYAN "  --list-urls          Print download URLs for all artifacts"
             print_color $CYAN "  -h, --help           Show this help message"
             echo
             print_color $CYAN "Examples:"
             print_color $CYAN "  $0                   # Interactive mode"
-            print_color $CYAN "  $0 -y                # Non-interactive, download all models"
+            print_color $CYAN "  $0 -y                # Non-interactive, download all artifacts"
             echo
-            print_color $CYAN "Available models:"
-            for model in "${MODELS[@]}"; do
-                print_color $CYAN "  - $model"
+            print_color $CYAN "Available artifacts:"
+            for artifact in "${ARTIFACTS[@]}"; do
+                print_color $CYAN "  - $artifact"
             done
             exit 0
             ;;

@@ -29,11 +29,10 @@ The notebooks run directly on the target rootfs in a Python virtual environment.
 ```bash
 cd ~/tidl/audioai-modelzoo
 ./download_models.sh -y
-./download_artifacts.sh -y
 ./venv/setup_venv.sh            # creates ~/venv/modelzoo with --system-site-packages
 ```
 
-Both download scripts provide interactive menus (omit `-y`). The setup script checks for the TIDL `onnxruntime` in the system site-packages and verifies `TIDLExecutionProvider` is available before finishing.
+The download script provides an interactive menu (omit `-y`). The setup script checks for the TIDL-enabled `tvm` runtime in the system site-packages, and verifies the venv's pip-installed (upstream) `onnxruntime` shadows the rootfs `onnxruntime-tidl` build before finishing.
 
 Activate the venv in each new shell before running the scripts below:
 
@@ -73,7 +72,16 @@ python3 gcrn_infer_audio.py --input sample_wav/noisy.wav
 
 #### GTCRN
 
+Runs FP32 on the ARM CPU via upstream ONNX Runtime (no TIDL offload) — already faster than real-time.
+
 _**Inference in Jupyter Notebook**_: [inference/gtcrn_se/gtcrn_inference.ipynb](inference/gtcrn_se/gtcrn_inference.ipynb)
+
+Python script version (run in the activated venv):
+
+```bash
+cd ~/tidl/audioai-modelzoo/inference/gtcrn_se
+python3 gtcrn_infer_audio.py --input sample_wav/mix.wav
+```
 
 ### Sound Classification (Audio-to-Class)
 
