@@ -29,7 +29,7 @@ The notebooks run directly on the target rootfs in a Python virtual environment.
 ```bash
 cd ~/tidl/audioai-modelzoo
 ./download_models.sh -y
-./venv/setup_venv.sh            # creates ~/venv/modelzoo with --system-site-packages
+./setup_venv.sh                 # creates ~/venv/modelzoo with --system-site-packages
 ```
 
 The download script provides an interactive menu (omit `-y`). The setup script checks for the TIDL-enabled `tvm` runtime in the system site-packages, and verifies the venv's pip-installed (upstream) `onnxruntime` shadows the rootfs `onnxruntime-tidl` build before finishing.
@@ -44,12 +44,10 @@ source ~/venv/modelzoo/bin/activate
 
 ```bash
 cd ~/tidl/audioai-modelzoo
-./venv/jupyter_lab_venv.sh
+./jupyter_lab_venv.sh
 ```
 
 The script displays a highlighted access URL (token: `tidl`) and pre-loads the inference notebooks in tabs.
-
-> Prefer Docker? See [DOCKER.md](DOCKER.md) for the container-based workflow.
 
 ## Pre-Trained Models
 
@@ -89,7 +87,7 @@ python3 gtcrn_infer_audio.py --input sample_wav/mix.wav
 
 _**Inference in Jupyter Notebook**_: [inference/vggish11_sc/vggish_inference.ipynb](inference/vggish11_sc/vggish_inference.ipynb)
 
-Python script version (run in the activated venv, or inside the Docker container):
+Python script version (run in the activated venv):
 
 ```bash
 cd ~/tidl/audioai-modelzoo/inference/vggish11_sc
@@ -100,7 +98,7 @@ python3 vggish_infer_audio.py --audio-file sample_wav/139951-9-0-9.wav
 
 _**Inference in Jupyter Notebook**_: [inference/yamnet_sc/yamnet_inference.ipynb](inference/yamnet_sc/yamnet_inference.ipynb)
 
-Python script version (run in the activated venv, or inside the Docker container):
+Python script version (run in the activated venv):
 
 ```bash
 cd ~/tidl/audioai-modelzoo/inference/yamnet_sc
