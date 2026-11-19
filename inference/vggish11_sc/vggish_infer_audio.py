@@ -26,6 +26,9 @@ from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import sdk_check  # noqa: E402  (inference/sdk_check.py)
+
 from audio_processing import preprocess_audio_waveform, log_mel_spectrogram
 
 
@@ -303,6 +306,7 @@ def main():
     separator = "=" * 70
     print(f"\n{separator}")
     print(f"Machine: {platform.machine()}  SOC: {SOC}  TIDL_VER: {TIDL_VER}")
+    sdk_check.check()
     print(f"Artifacts folder: {args.artifacts}")
     print("Loading TVM + TIDL session...")
     print(separator)

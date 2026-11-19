@@ -2,7 +2,7 @@
 #
 # Jupyter Lab Launch Script for AudioAI ModelZoo — native venv (no Docker)
 #
-# Launches Jupyter Lab from the native .venv with:
+# Launches Jupyter Lab from the native venv (~/venv/modelzoo, override with VENV_DIR) with:
 # - Simple token authentication (token='tidl')
 # - Auto-opens one inference notebook (others are one click away in the file
 #   browser); each open notebook starts its own kernel, and concurrent kernels

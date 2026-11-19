@@ -28,6 +28,7 @@ ARTIFACTS=(
     "ac-0201_tvmrt_audio_classification_urbansound8k_yamnet_onnx.tar.gz"
     "ase-0100_onnxrt_speech_enhancement_voicebank_demand_16k_gtcrn_dns3_onnx.tar.gz"
     "ase-0201_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_fixed_4sec_onnx.tar.gz"
+    "ase-0211_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_g16_fixed_4sec_onnx.tar.gz"
 )
 
 # Configuration

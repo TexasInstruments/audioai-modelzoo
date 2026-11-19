@@ -26,6 +26,9 @@ import time
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import sdk_check  # noqa: E402  (inference/sdk_check.py)
 import yaml
 
 from yamnet_audio_processing import preprocess_audio_to_patches
@@ -363,6 +366,7 @@ def main():
 
     print(f"\n{separator}")
     print(f"Machine: {platform.machine()}  SOC: {SOC}  TIDL_VER: {TIDL_VER}")
+    sdk_check.check()
     print(f"Artifacts folder: {args.artifacts}")
     print("Loading TVM + TIDL session...")
     print(separator)

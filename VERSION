@@ -1,6 +1,13 @@
 # AudioAI ModelZoo Version Configuration
 # It is sourced by bash scripts and parsed by Python scripts
+#
+# SDK_VER: Processor SDK release the model artifacts are built for (checked against
+#          TISDK_VERSION in the target's /etc/os-release, major.minor)
+# TVM_VER: TIDL-enabled TVM runtime (ti_tvm_am62x) that SDK release ships
+# TIDL_VER: model artifact release (selects model_artifacts/<TIDL_VER>/)
+# A mismatch prints a WARNING in setup_venv.sh and the inference scripts (see inference/sdk_check.py).
 
-TIDL_VER=11_02_18_00
-SDK_VER=12.1.0
+SDK_VER=12.2.0
+TVM_VER=3.0.0
+TIDL_VER=12_00_00_03
 DEFAULT_SOC=am62d

@@ -3,8 +3,10 @@
 
 End-to-end noisy-wav -> enhanced-wav speech enhancement for GCRN on TI devices, using
 the TVM ``graph_executor`` runtime backed by the TIDL-offloaded compiled artifacts. The
-whole model is a single TIDL subgraph, so TVM drives it on the ARM CPU while the C7x
-offload happens transparently inside the loaded shared object.
+default model is the low-complexity GCRN-g16 variant (grouped conv / deconv layers, INT16):
+most layers are offloaded to the C7x as TIDL subgraphs, while the remaining grouped
+conv / deconv ops run on the ARM CPU through TVM. The offload is transparent inside the
+loaded shared object. Pass ``--artifacts`` to run the full GCRN (ase-0201) instead.
 
 Per-block timing (pre-processing STFT, model inference, post-processing iSTFT, end-to-end)
 is measured, printed, and written to a markdown report beside the output wav.
@@ -29,6 +31,9 @@ from platform import machine
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import sdk_check  # noqa: E402  (inference/sdk_check.py)
+
 import audio_utils
 
 
@@ -52,7 +57,7 @@ SOC = os.environ.get("SOC", "am62d")   # GCRN is AM62D-only; default rather than
 
 # edgeai-tidlrunner artifact directory name (under model_artifacts/<TIDL_VER>/<SOC>/).
 DEFAULT_ARTIFACT_NAME = (
-    "ase-0201_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_fixed_4sec_onnx"
+    "ase-0211_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_g16_fixed_4sec_onnx"
 )
 REPORT_FILENAME = "gcrn-benchmark.md"
 
@@ -144,7 +149,10 @@ def format_table(rows, headers):
 
 
 def format_benchmark(timings, audio_seconds):
-    """Format the per-block timing dict + RTF as a fixed-width text table."""
+    """Format the per-block timing dict + RTF as a fixed-width text table.
+
+    Returns (text, rtf) where rtf is the model RTF over the processed (chunked) audio.
+    """
     n = max(timings["n_chunks"], 1)
     blocks = [
         ("pre-processing (STFT)", timings["pre_ms"], timings["pre_ms"] / n),
@@ -157,9 +165,19 @@ def format_benchmark(timings, audio_seconds):
         for label, total, per in blocks
     ]
     table = format_table(rows, ["block", "total (ms)", "per-chunk (ms)"])
-    rtf = (timings["infer_ms"] / 1e3) / audio_seconds if audio_seconds > 0 else float("nan")
-    header = f"GCRN TVM+TIDL benchmark ({timings['n_chunks']} chunk(s), {audio_seconds:.2f}s audio)"
-    return f"{header}\n\n{table}\n\nReal-Time Factor (inference / audio) = {rtf:.4f}", rtf
+    # The model consumes fixed CLIP_SECONDS chunks that overlap (and the last is zero-padded),
+    # so it processes n_chunks * CLIP_SECONDS of audio, more than the file duration. The model
+    # RTF divides by that processed length; the file RTF (cost to enhance this file) is also shown.
+    processed_s = n * audio_utils.CLIP_SECONDS
+    infer_s = timings["infer_ms"] / 1e3
+    rtf = infer_s / processed_s
+    file_rtf = infer_s / audio_seconds if audio_seconds > 0 else float("nan")
+    header = (f"GCRN TVM+TIDL benchmark ({timings['n_chunks']} chunk(s) x {audio_utils.CLIP_SECONDS}s "
+              f"= {processed_s:.2f}s processed, {audio_seconds:.2f}s audio file)")
+    footer = (f"Real-Time Factor (inference / processed audio) = {rtf:.4f}\n"
+              f"File RTF (inference / {audio_seconds:.2f}s file, includes chunk overlap + padding) "
+              f"= {file_rtf:.4f}")
+    return f"{header}\n\n{table}\n\n{footer}", rtf
 
 
 def write_report(report_path, args, table):
@@ -195,6 +213,7 @@ def main():
         args.output = args.input.parent / "enhanced.wav"
 
     print(f"Machine: {machine()}  SOC: {SOC}  TIDL_VER: {TIDL_VER}")
+    sdk_check.check()
     print(f"Artifacts: {args.artifacts}")
     print(f"Loading TVM + TIDL session...")
     try:

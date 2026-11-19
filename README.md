@@ -7,8 +7,10 @@ A collection of optimized Deep Neural Network (DNN) models for Audio Tasks on TI
 ## System Requirements
 
 - **Processor**: AM62D
-- **SDK Version**: AM62D 12.1
-- **TIDL Version**: 11_02_18_00
+- **SDK Version**: AM62D 12.2
+- **TIDL Version**: 12_00_00_03
+
+The required versions are declared in [VERSION](VERSION) (`SDK_VER`, `TVM_VER`, `TIDL_VER`). `setup_venv.sh`, the inference scripts and `inference/benchmark.py` compare them with the target, using `TISDK_VERSION` from `/etc/os-release` and the installed `ti_tvm_am62x` package. A mismatch prints a `WARNING` but doesn't stop the scripts. Run the check on its own with `python3 inference/sdk_check.py`.
 
 ## Quick Start
 
@@ -51,13 +53,13 @@ The script displays a highlighted access URL (token: `tidl`) and pre-loads the i
 
 ## Pre-Trained Models
 
-Models are located in the **[models](models)** folder.
+`./download_models.sh` downloads the models and their compiled artifacts to `model_artifacts/<TIDL_VER>/<SOC>/`. Each artifact folder contains the ONNX model (`model/`) and the TIDL artifacts (`artifacts/`).
 
 ### Speech Enhancement (Audio-to-Audio)
 
 #### GCRN
 
-Runs on the TVM `graph_executor` runtime with the TIDL-offloaded artifacts (the DSP-accelerated speech-enhancement demo for AM62D).
+Runs on the TVM `graph_executor` runtime with the TIDL-offloaded artifacts (the DSP-accelerated speech-enhancement demo for AM62D). The default model is the low-complexity **GCRN-g16** variant (`ase-0211`, grouped conv/deconv layers). Most layers run on the C7x as TIDL subgraphs; the remaining grouped conv/deconv ops run on the ARM CPU through TVM. The full GCRN (`ase-0201`) is still downloaded and can be selected with `--artifacts`.
 
 _**Inference in Jupyter Notebook**_: [inference/gcrn_se/gcrn_inference.ipynb](inference/gcrn_se/gcrn_inference.ipynb)
 
@@ -66,6 +68,10 @@ Python script version (run in the activated venv):
 ```bash
 cd ~/tidl/audioai-modelzoo/inference/gcrn_se
 python3 gcrn_infer_audio.py --input sample_wav/noisy.wav
+
+# Full (non-grouped) GCRN instead of the default GCRN-g16
+python3 gcrn_infer_audio.py --input sample_wav/noisy.wav \
+    --artifacts ../../model_artifacts/12_00_00_03/am62d/ase-0201_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_fixed_4sec_onnx/artifacts
 ```
 
 #### GTCRN
@@ -107,14 +113,31 @@ python3 yamnet_infer_audio.py --audio-file samples/miaow_16k.wav
 
 ## Performance Benchmarks
 
-|      Model      | Input Audio (sec) | Inference Time (ms) | Real-Time Factor |
-| :-------------: | :---------------: | :-----------------: | :--------------: |
-|  GCRN (INT16)   |  9.77 (3 chunks)  |   38584.84 total    |      3.950       |
-|  GTCRN (FP32)   |       9.77        |       679.90        |      0.070       |
-| VGGish11 (INT8) |       4.00        |        8.88         |      0.002       |
-|  YAMNet (INT8)  | 6.73 (7 patches)  |     17.53 total     |      0.003       |
+Steady-state latency, measured with [inference/benchmark.py](inference/benchmark.py): the session is loaded once, warm-up runs are discarded, and at least 20 inferences (100 for VGGish11/YAMNet) are timed back to back.
 
-_Note: Real-Time Factor (RTF) = Processing Time / Audio Duration. RTF < 1.0 means faster than real-time. Performance metrics may vary depending on system conditions._
+|           Model           |      Runtime       | Audio / call (s) | Mean latency (ms) | Real-Time Factor |
+| :-----------------------: | :----------------: | :--------------: | :---------------: | :--------------: |
+| GCRN-g16 (INT16, default) |     TVM + TIDL     |       4.00       |      5337.53      |      1.334       |
+|       GCRN (INT16)        |     TVM + TIDL     |       4.00       |      6327.30      |      1.582       |
+|       GTCRN (FP32)        | ONNX Runtime (CPU) |       9.77       |      762.98       |      0.078       |
+|      VGGish11 (INT8)      |     TVM + TIDL     |       4.00       |       9.70        |      0.002       |
+|       YAMNet (INT8)       |     TVM + TIDL     |       0.96       |       4.60        |      0.005       |
+
+_Measured on AM62D EVM, SDK 12.2, TIDL 12_00_00_03._
+
+_Note: Real-Time Factor (RTF) = mean latency of one model call / audio duration covered by that call. RTF < 1.0 means faster than real-time. Latency covers the model call only (pre/post-processing excluded). Performance metrics may vary depending on system conditions._
+
+To reproduce (in the activated venv on the target):
+
+```bash
+cd ~/tidl/audioai-modelzoo
+python3 inference/benchmark.py                          # all models
+python3 inference/benchmark.py --models gcrn_g16 yamnet --iters 50
+```
+
+Each model runs in its own subprocess so the C7x is released between models. The results, including cold first-call latency, min/median/P90 and the exact artifact paths, are written to `inference/benchmark-results.md`.
+
+The per-demo scripts above time one pass in a fresh process, so their numbers include first-call overhead. The GCRN script reports two RTFs. The model RTF divides by the audio actually processed, which is 3 × 4 s = 12 s for the 9.77 s sample: the 4 s chunks overlap by 1 s and the last one is zero-padded. This matches the table above. The file RTF divides by the file duration, so it also counts that overlap and padding.
 
 ## Model References
 

@@ -5,7 +5,7 @@ End-to-end noisy-wav -> enhanced-wav speech enhancement for GTCRN, running the O
 model on ``CPUExecutionProvider``. The ONNX model is loaded from the versioned
 ``model_artifacts/<TIDL_VER>/<SOC>/...`` tree (same layout as the sibling demos), but unlike
 gcrn_se there is no compiled TIDL delegate — it runs FP32 on the ARM CPU (already faster than
-real-time, RTF ~0.07).
+real-time, RTF ~0.08).
 
 Usage:
     python3 gtcrn_infer_audio.py --input sample_wav/mix.wav
@@ -22,6 +22,9 @@ from pathlib import Path
 from platform import machine
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import sdk_check  # noqa: E402  (inference/sdk_check.py)
 import onnxruntime as ort
 import soundfile as sf
 import torch
@@ -239,6 +242,7 @@ def main():
         args.output = args.input.parent / "enh_onnx.wav"
 
     print(f"Machine: {machine()}")
+    sdk_check.check()
     print(f"Model: {args.model}")
     print("Loading ONNX Runtime session...")
     try:

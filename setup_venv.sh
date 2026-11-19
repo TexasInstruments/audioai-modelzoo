@@ -2,11 +2,11 @@
 #
 # One-time native (no-Docker) venv setup for AudioAI ModelZoo on AM62D EVM.
 #
-# Creates .venv/ in the repo root with --system-site-packages so the TIDL-enabled
+# Creates ~/venv/modelzoo (override with VENV_DIR) with --system-site-packages so the TIDL-enabled
 # tvm runtime from the Yocto rootfs (/usr/lib/python3.14/site-packages) is accessible,
 # while standard deps (torch, torchaudio, onnxruntime, etc.) are pip-installed directly
 # into the venv. The pip-installed (upstream) onnxruntime shadows the rootfs
-# onnxruntime-tidl, which is ABI-broken on the Python 3.14 rootfs.
+# onnxruntime-tidl (see requirements.txt).
 #
 # Usage (on the EVM, from the repo root):
 #   ./setup_venv.sh
@@ -46,6 +46,18 @@ if [ -z "$SYS_SP" ]; then
     exit 1
 fi
 echo "System site-packages with TIDL tvm runtime: $SYS_SP"
+
+# --------------------------------------------------------------------------
+# 1b. Compatibility: target Processor SDK / TVM runtime vs SDK_VER / TVM_VER in VERSION.
+#     Mismatches are reported as WARNINGs only (setup continues).
+# --------------------------------------------------------------------------
+echo ""
+echo "--- Checking target compatibility (VERSION: SDK_VER=${SDK_VER:-unset} TVM_VER=${TVM_VER:-unset}) ---"
+SDK_CHECK_OUT="$(${SYS_PY} "${REPO_DIR}/inference/sdk_check.py")"
+echo "$SDK_CHECK_OUT"
+if grep -q '^WARNING' <<< "$SDK_CHECK_OUT"; then
+    SDK_CHECK_WARN=1
+fi
 
 # --------------------------------------------------------------------------
 # 2. Create venv with --system-site-packages so the rootfs tvm runtime is visible.
@@ -98,25 +110,25 @@ python -c "import tflite_runtime; print('  tflite_runtime OK')" 2>/dev/null \
     || echo "  tflite_runtime not found (not required for current demos)"
 
 # --------------------------------------------------------------------------
-# 5. Hint about models/artifacts if not yet downloaded.
-#    The gtcrn demo is CPU-only, but the gcrn/vggish/yamnet (TIDL) demos load compiled
-#    artifacts from model_artifacts/${TIDL_VER}/${SOC} (TIDL_VER comes from VERSION,
+# 5. Hint about model artifacts if not yet downloaded.
+#    All demos load from model_artifacts/: gcrn/vggish/yamnet the compiled TIDL artifacts,
+#    gtcrn (CPU-only) the ONNX model in its artifact model/ dir. Path: model_artifacts/${TIDL_VER}/${SOC} (TIDL_VER comes from VERSION,
 #    sourced above; SOC defaults to DEFAULT_SOC from VERSION, same default the launcher uses).
 # --------------------------------------------------------------------------
 SOC_CHK="${SOC:-$DEFAULT_SOC}"
 ARTIFACTS_DIR="${REPO_DIR}/model_artifacts/${TIDL_VER}/${SOC_CHK}"
 
-if [ ! -d "${REPO_DIR}/models/onnx" ] || [ -z "$(ls -A "${REPO_DIR}/models/onnx" 2>/dev/null)" ]; then
+if [ ! -d "$ARTIFACTS_DIR" ] || [ -z "$(ls -A "$ARTIFACTS_DIR" 2>/dev/null)" ]; then
     echo ""
-    echo "NOTE: models/onnx/ is empty. Download models before running notebooks:"
+    echo "NOTE: $ARTIFACTS_DIR is empty. The gcrn/gtcrn/vggish/yamnet demos need the"
+    echo "      downloaded model artifacts. Download them with:"
     echo "  cd ${REPO_DIR} && ./download_models.sh -y"
 fi
 
-if [ ! -d "$ARTIFACTS_DIR" ] || [ -z "$(ls -A "$ARTIFACTS_DIR" 2>/dev/null)" ]; then
+if [ -n "${SDK_CHECK_WARN}" ]; then
     echo ""
-    echo "NOTE: $ARTIFACTS_DIR is empty. The vggish/yamnet (TIDL) demos need compiled"
-    echo "      artifacts. Download them with:"
-    echo "  cd ${REPO_DIR} && ./download_artifacts.sh -y"
+    echo "WARNING: target does not match VERSION (SDK_VER=${SDK_VER} TVM_VER=${TVM_VER});"
+    echo "         see the compatibility check above. Demos may fail or give different results."
 fi
 
 echo ""

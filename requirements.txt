@@ -8,9 +8,9 @@ matplotlib
 notebook
 jupyterlab
 numpy
-# Upstream (non-TI) onnxruntime for gtcrn_se — the rootfs onnxruntime-tidl is built for
-# CPython <=3.12 and fails to import on the AM62D SDK 12.1 Python 3.14 rootfs
-# (undefined symbol: _PyThreadState_UncheckedGet). Installing here shadows it inside the
-# venv (--system-site-packages puts venv site-packages first on sys.path); harmless since
-# gcrn/yamnet/vggish use tvm, not onnxruntime.
+# Upstream (non-TI) onnxruntime for gtcrn_se (FP32, CPU-only). It shadows the rootfs
+# onnxruntime-tidl inside the venv (--system-site-packages puts venv site-packages first on
+# sys.path). Originally required because the SDK 12.1 rootfs onnxruntime-tidl was ABI-broken
+# on Python 3.14; on SDK 12.2 it imports again, but the upstream build is kept for a
+# known-good CPU runtime. Harmless since gcrn/yamnet/vggish use tvm, not onnxruntime.
 onnxruntime
