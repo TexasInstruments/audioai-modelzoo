@@ -1,6 +1,6 @@
 """Audio pre-/post-processing for the GCRN speech-enhancement model (torchaudio backend).
 
-The GCRN model (`gcrn_fixed_4sec.onnx` and its TVM+TIDL compiled artifacts) expects a
+The GCRN model (`gcrn_mod_g16_fixed_4sec.onnx` and its TVM+TIDL compiled artifacts) expects a
 fixed-length 4-second, 16 kHz mono input, transformed into a real/imaginary STFT tensor
 of shape ``(1, 2, 401, 161)`` = ``(batch, real/imag, time, freq)``.
 

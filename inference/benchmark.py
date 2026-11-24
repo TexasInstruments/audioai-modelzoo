@@ -15,7 +15,7 @@ the same span the demo scripts report as "inference". Pre/post-processing is exc
 
 Usage (from the repo root or anywhere, in the activated venv on the target):
     python3 inference/benchmark.py                       # all models
-    python3 inference/benchmark.py --models gcrn_g16 yamnet
+    python3 inference/benchmark.py --models gcrn yamnet
     python3 inference/benchmark.py --models vggish --warmup 20 --iters 500
 """
 
@@ -39,9 +39,7 @@ DEFAULT_REPORT = INFER_DIR / "benchmark-results.md"
 # (used for the per-inference RTF). Every model gets at least 3 warm-up + 20 timed runs;
 # the fast models (VGGish11, YAMNet) get more since each call costs only a few ms.
 MODELS = {
-    "gcrn_g16": dict(label="GCRN-g16 (INT16)", runtime="TVM + TIDL", warmup=3, iters=20,
-                     audio_s=4.0, input_desc="one 4 s STFT chunk of noisy.wav"),
-    "gcrn":     dict(label="GCRN (INT16)", runtime="TVM + TIDL", warmup=3, iters=20,
+    "gcrn":     dict(label="GCRN-mod-g16 (INT16)", runtime="TVM + TIDL", warmup=3, iters=20,
                      audio_s=4.0, input_desc="one 4 s STFT chunk of noisy.wav"),
     "gtcrn":    dict(label="GTCRN (FP32)", runtime="ONNX Runtime (CPU)", warmup=3, iters=20,
                      audio_s=None, input_desc="full mix.wav STFT"),
@@ -62,15 +60,11 @@ def _tvm_runner(sess, x):
 
 def build(model):
     """Return (run_fn, audio_seconds_per_inference, artifacts_path, session) for `model`."""
-    if model in ("gcrn_g16", "gcrn"):
+    if model == "gcrn":
         sys.path.insert(0, str(INFER_DIR / "gcrn_se"))
         import audio_utils
         import gcrn_infer_audio as m
         art = m.DEFAULT_ARTIFACTS
-        if model == "gcrn":
-            art = art.parent.parent / (
-                "ase-0201_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_fixed_4sec_onnx"
-            ) / "artifacts"
         y, _ = audio_utils.load_wav(str(INFER_DIR / "gcrn_se" / "sample_wav" / "noisy.wav"))
         x = audio_utils.stft_chunk(audio_utils.frame_signal(y)[0]).astype(np.float32)
         sess = m.load_session(art)

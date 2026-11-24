@@ -16,7 +16,7 @@ The required versions are declared in [VERSION](VERSION) (`SDK_VER`, `TVM_VER`, 
 
 ### Git pull the project
 
-On the Linux command line on the target (AM62D or AM62A)
+On the Linux command line on the AM62D target
 
 ```bash
 mkdir -p ~/tidl && cd ~/tidl
@@ -59,7 +59,7 @@ The script displays a highlighted access URL (token: `tidl`) and pre-loads the i
 
 #### GCRN
 
-Runs on the TVM `graph_executor` runtime with the TIDL-offloaded artifacts (the DSP-accelerated speech-enhancement demo for AM62D). The default model is the low-complexity **GCRN-g16** variant (`ase-0211`, grouped conv/deconv layers). Most layers run on the C7x as TIDL subgraphs; the remaining grouped conv/deconv ops run on the ARM CPU through TVM. The full GCRN (`ase-0201`) is still downloaded and can be selected with `--artifacts`.
+Runs on the TVM `graph_executor` runtime with the TIDL-offloaded artifacts (the DSP-accelerated speech-enhancement demo for AM62D). The model is **GCRN-mod-g16** (`ase-0212`): it keeps the grouped LSTM from the original GCRN paper (G = 16: 16 smaller LSTMs instead of one large LSTM); only the encoder and decoder layers are modified, and its convolutions are not grouped. It is fully offloaded to the C7x as a single TIDL subgraph, so no layers fall back to the ARM CPU.
 
 _**Inference in Jupyter Notebook**_: [inference/gcrn_se/gcrn_inference.ipynb](inference/gcrn_se/gcrn_inference.ipynb)
 
@@ -68,10 +68,6 @@ Python script version (run in the activated venv):
 ```bash
 cd ~/tidl/audioai-modelzoo/inference/gcrn_se
 python3 gcrn_infer_audio.py --input sample_wav/noisy.wav
-
-# Full (non-grouped) GCRN instead of the default GCRN-g16
-python3 gcrn_infer_audio.py --input sample_wav/noisy.wav \
-    --artifacts ../../model_artifacts/12_00_00_03/am62d/ase-0201_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_fixed_4sec_onnx/artifacts
 ```
 
 #### GTCRN
@@ -115,13 +111,12 @@ python3 yamnet_infer_audio.py --audio-file samples/miaow_16k.wav
 
 Steady-state latency, measured with [inference/benchmark.py](inference/benchmark.py): the session is loaded once, warm-up runs are discarded, and at least 20 inferences (100 for VGGish11/YAMNet) are timed back to back.
 
-|           Model           |      Runtime       | Audio / call (s) | Mean latency (ms) | Real-Time Factor |
-| :-----------------------: | :----------------: | :--------------: | :---------------: | :--------------: |
-| GCRN-g16 (INT16, default) |     TVM + TIDL     |       4.00       |      5337.53      |      1.334       |
-|       GCRN (INT16)        |     TVM + TIDL     |       4.00       |      6327.30      |      1.582       |
-|       GTCRN (FP32)        | ONNX Runtime (CPU) |       9.77       |      762.98       |      0.078       |
-|      VGGish11 (INT8)      |     TVM + TIDL     |       4.00       |       9.70        |      0.002       |
-|       YAMNet (INT8)       |     TVM + TIDL     |       0.96       |       4.60        |      0.005       |
+|        Model         |      Runtime       | Audio / call (s) | Mean latency (ms) | Real-Time Factor |
+| :------------------: | :----------------: | :--------------: | :---------------: | :--------------: |
+| GCRN-mod-g16 (INT16) |     TVM + TIDL     |       4.00       |      2237.69      |      0.559       |
+|     GTCRN (FP32)     | ONNX Runtime (CPU) |       9.77       |      760.03       |      0.078       |
+|   VGGish11 (INT8)    |     TVM + TIDL     |       4.00       |       9.69        |      0.002       |
+|    YAMNet (INT8)     |     TVM + TIDL     |       0.96       |       4.61        |      0.005       |
 
 _Measured on AM62D EVM, SDK 12.2, TIDL 12_00_00_03._
 
@@ -132,12 +127,12 @@ To reproduce (in the activated venv on the target):
 ```bash
 cd ~/tidl/audioai-modelzoo
 python3 inference/benchmark.py                          # all models
-python3 inference/benchmark.py --models gcrn_g16 yamnet --iters 50
+python3 inference/benchmark.py --models gcrn yamnet --iters 50
 ```
 
 Each model runs in its own subprocess so the C7x is released between models. The results, including cold first-call latency, min/median/P90 and the exact artifact paths, are written to `inference/benchmark-results.md`.
 
-The per-demo scripts above time one pass in a fresh process, so their numbers include first-call overhead. The GCRN script reports two RTFs. The model RTF divides by the audio actually processed, which is 3 × 4 s = 12 s for the 9.77 s sample: the 4 s chunks overlap by 1 s and the last one is zero-padded. This matches the table above. The file RTF divides by the file duration, so it also counts that overlap and padding.
+The per-demo scripts above time one pass in a fresh process, so their numbers include first-call overhead. The GCRN script reports two RTFs. The model RTF divides by the audio actually processed, which is 3 × 4 s = 12 s for the 9.77 s sample: the 4 s chunks overlap by 1 s and the last one is zero-padded. This is the same definition as the table above, so the values are comparable. The file RTF divides by the file duration, so it also counts that overlap and padding.
 
 ## Model References
 

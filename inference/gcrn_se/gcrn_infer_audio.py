@@ -3,10 +3,11 @@
 
 End-to-end noisy-wav -> enhanced-wav speech enhancement for GCRN on TI devices, using
 the TVM ``graph_executor`` runtime backed by the TIDL-offloaded compiled artifacts. The
-default model is the low-complexity GCRN-g16 variant (grouped conv / deconv layers, INT16):
-most layers are offloaded to the C7x as TIDL subgraphs, while the remaining grouped
-conv / deconv ops run on the ARM CPU through TVM. The offload is transparent inside the
-loaded shared object. Pass ``--artifacts`` to run the full GCRN (ase-0201) instead.
+default model is GCRN-mod-g16 (ase-0212, INT16). It keeps the grouped LSTM from the
+original GCRN paper (G = 16: 16 smaller LSTMs instead of one large LSTM); only the encoder
+and decoder layers are modified, and its convolutions are not grouped. The model is fully
+offloaded to the C7x as a single TIDL subgraph, transparently inside the loaded shared
+object. Pass ``--artifacts`` to run a different GCRN build instead.
 
 Per-block timing (pre-processing STFT, model inference, post-processing iSTFT, end-to-end)
 is measured, printed, and written to a markdown report beside the output wav.
@@ -57,7 +58,7 @@ SOC = os.environ.get("SOC", "am62d")   # GCRN is AM62D-only; default rather than
 
 # edgeai-tidlrunner artifact directory name (under model_artifacts/<TIDL_VER>/<SOC>/).
 DEFAULT_ARTIFACT_NAME = (
-    "ase-0211_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_g16_fixed_4sec_onnx"
+    "ase-0212_tvmrt_speech_enhancement_voicebank_demand_16k_gcrn_mod_g16_fixed_4sec_onnx"
 )
 REPORT_FILENAME = "gcrn-benchmark.md"
 
