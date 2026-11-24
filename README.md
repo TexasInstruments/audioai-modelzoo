@@ -7,10 +7,18 @@ A collection of optimized Deep Neural Network (DNN) models for Audio Tasks on TI
 ## System Requirements
 
 - **Processor**: AM62D
-- **SDK Version**: AM62D 12.2
+- **SDK Version**: [AM62D Processor SDK Linux](https://software-dl.ti.com/processor-sdk-linux/esd/AM62DX/latest/exports/docs/devices/AM62DX/index.html) 12.2
 - **TIDL Version**: 12_00_00_03
 
 The required versions are declared in [VERSION](VERSION) (`SDK_VER`, `TVM_VER`, `TIDL_VER`). `setup_venv.sh`, the inference scripts and `inference/benchmark.py` compare them with the target, using `TISDK_VERSION` from `/etc/os-release` and the installed `ti_tvm_am62x` package. A mismatch prints a `WARNING` but doesn't stop the scripts. Run the check on its own with `python3 inference/sdk_check.py`.
+
+## Documentation & Resources
+
+- [AM62D Processor SDK Linux documentation](https://software-dl.ti.com/processor-sdk-linux/esd/AM62DX/latest/exports/docs/devices/AM62DX/index.html): the SDK the demos run on. The compiled artifacts only run with the SDK version given in [VERSION](VERSION).
+- [TVM + TIDL User's Guide](https://software-dl.ti.com/codegen/docs/tvm/tvm_tidl_users_guide/index.html): the deep learning compiler and runtime used to offload the models to the C7x DSP.
+- AM62D EdgeAI documentation, with a dedicated section on this audio AI model zoo: _(link coming soon)_.
+- [AUDIO-AM62D-EVM](https://www.ti.com/tool/AUDIO-AM62D-EVM): the AM62D evaluation module the demos and benchmarks run on.
+- [edgeai-tidlrunner](https://github.com/TexasInstruments/edgeai-tidlrunner): compiles the model artifacts and evaluates their accuracy on the reference datasets.
 
 ## Quick Start
 
@@ -55,11 +63,24 @@ The script displays a highlighted access URL (token: `tidl`) and pre-loads the i
 
 `./download_models.sh` downloads the models and their compiled artifacts to `model_artifacts/<TIDL_VER>/<SOC>/`. Each artifact folder contains the ONNX model (`model/`) and the TIDL artifacts (`artifacts/`).
 
+### Model Summary
+
+| Model        | Task                               | Architecture                                       | Params |           MACs / call | Input (per call)              | Precision / Runtime           | Details                                       |
+| :----------- | :--------------------------------- | :------------------------------------------------- | -----: | --------------------: | :---------------------------- | :---------------------------- | :-------------------------------------------- |
+| GCRN-mod-g16 | Speech enhancement                 | Gated conv encoder–decoder + grouped LSTM (G = 16) | 2.78 M |                5.58 G | Complex STFT, 4 s             | INT16 (LSTM FP32), TVM + TIDL | [Model card](inference/gcrn_se/README.md)     |
+| GTCRN        | Speech enhancement                 | Grouped temporal conv + dual-path grouped GRU      | 48.8 K | 26.4 M per s of audio | Complex STFT, variable length | FP32, ONNX Runtime (CPU)      | [Model card](inference/gtcrn_se/README.md)    |
+| VGGish11     | Sound classification (10 classes)  | VGG-11-style CNN (8 conv + 2 FC)                   | 10.8 M |                1.15 G | Log-mel 64 × 126, 4 s         | INT8, TVM + TIDL              | [Model card](inference/vggish11_sc/README.md) |
+| YAMNet       | Sound classification (521 classes) | MobileNetV1 (depthwise-separable)                  | 3.73 M |                69.2 M | Log-mel 96 × 64, 0.96 s       | INT8, TVM + TIDL              | [Model card](inference/yamnet_sc/README.md)   |
+
+_Note: Parameters and MACs are taken from the ONNX models. MACs count convolution, matrix-multiply and recurrent (LSTM/GRU) layers only. Reference accuracy, model origin and architecture details are in each model card._
+
 ### Speech Enhancement (Audio-to-Audio)
 
 #### GCRN
 
 Runs on the TVM `graph_executor` runtime with the TIDL-offloaded artifacts (the DSP-accelerated speech-enhancement demo for AM62D). The model is **GCRN-mod-g16** (`ase-0212`): it keeps the grouped LSTM from the original GCRN paper (G = 16: 16 smaller LSTMs instead of one large LSTM); only the encoder and decoder layers are modified, and its convolutions are not grouped. It is fully offloaded to the C7x as a single TIDL subgraph, so no layers fall back to the ARM CPU.
+
+_**Model card**_: [inference/gcrn_se/README.md](inference/gcrn_se/README.md)
 
 _**Inference in Jupyter Notebook**_: [inference/gcrn_se/gcrn_inference.ipynb](inference/gcrn_se/gcrn_inference.ipynb)
 
@@ -74,6 +95,8 @@ python3 gcrn_infer_audio.py --input sample_wav/noisy.wav
 
 Runs FP32 on the ARM CPU via upstream ONNX Runtime (no TIDL offload) — already faster than real-time.
 
+_**Model card**_: [inference/gtcrn_se/README.md](inference/gtcrn_se/README.md)
+
 _**Inference in Jupyter Notebook**_: [inference/gtcrn_se/gtcrn_inference.ipynb](inference/gtcrn_se/gtcrn_inference.ipynb)
 
 Python script version (run in the activated venv):
@@ -87,6 +110,8 @@ python3 gtcrn_infer_audio.py --input sample_wav/mix.wav
 
 #### VGGish11
 
+_**Model card**_: [inference/vggish11_sc/README.md](inference/vggish11_sc/README.md)
+
 _**Inference in Jupyter Notebook**_: [inference/vggish11_sc/vggish_inference.ipynb](inference/vggish11_sc/vggish_inference.ipynb)
 
 Python script version (run in the activated venv):
@@ -97,6 +122,8 @@ python3 vggish_infer_audio.py --audio-file sample_wav/139951-9-0-9.wav
 ```
 
 #### YAMNet
+
+_**Model card**_: [inference/yamnet_sc/README.md](inference/yamnet_sc/README.md)
 
 _**Inference in Jupyter Notebook**_: [inference/yamnet_sc/yamnet_inference.ipynb](inference/yamnet_sc/yamnet_inference.ipynb)
 
@@ -136,10 +163,12 @@ The per-demo scripts above time one pass in a fresh process, so their numbers in
 
 ## Model References
 
-- **GCRN**: https://github.com/JupiterEthan/GCRN-complex
-- **GTCRN**: https://github.com/Xiaobin-Rong/gtcrn
-- **VGGish**: https://github.com/tensorflow/models/tree/master/research/audioset/vggish
-- **YAMNet**: https://github.com/tensorflow/models/tree/master/research/audioset/yamnet, https://github.com/w-hc/torch_audioset
+Full details for each model are in its model card.
+
+- **GCRN**: https://github.com/JupiterEthan/GCRN-complex. K. Tan and D. Wang, "Learning complex spectral mapping with gated convolutional recurrent networks for monaural speech enhancement," IEEE/ACM TASLP, 2020.
+- **GTCRN**: https://github.com/Xiaobin-Rong/gtcrn. X. Rong et al., "GTCRN: A Speech Enhancement Model Requiring Ultralow Computational Resources," ICASSP 2024.
+- **VGGish**: https://github.com/tensorflow/models/tree/master/research/audioset/vggish. S. Hershey et al., "CNN Architectures for Large-Scale Audio Classification," ICASSP 2017.
+- **YAMNet**: https://github.com/tensorflow/models/tree/master/research/audioset/yamnet, https://github.com/w-hc/torch_audioset. Backbone: A. Howard et al., "MobileNets: Efficient Convolutional Neural Networks for Mobile Vision Applications," 2017.
 
 ## Questions & Feedback
 
