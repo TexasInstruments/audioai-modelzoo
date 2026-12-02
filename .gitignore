@@ -5,3 +5,4 @@ model_artifacts/*
 **/.venv/
 **/__pycache__/
 **/archive/
+benchmarks/benchmark-results.md

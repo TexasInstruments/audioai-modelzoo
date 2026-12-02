@@ -10,7 +10,7 @@ A collection of optimized Deep Neural Network (DNN) models for Audio Tasks on TI
 - **SDK Version**: [AM62D Processor SDK Linux](https://software-dl.ti.com/processor-sdk-linux/esd/AM62DX/latest/exports/docs/devices/AM62DX/index.html) 12.2
 - **TIDL Version**: 12_00_00_03
 
-The required versions are declared in [VERSION](VERSION) (`SDK_VER`, `TVM_VER`, `TIDL_VER`). `setup_venv.sh`, the inference scripts and `inference/benchmark.py` compare them with the target, using `TISDK_VERSION` from `/etc/os-release` and the installed `ti_tvm_am62x` package. A mismatch prints a `WARNING` but doesn't stop the scripts. Run the check on its own with `python3 inference/sdk_check.py`.
+The required versions are declared in [VERSION](VERSION) (`SDK_VER`, `TVM_VER`, `TIDL_VER`). `setup_venv.sh`, the inference scripts and `benchmarks/benchmark.py` compare them with the target, using `TISDK_VERSION` from `/etc/os-release` and the installed `ti_tvm_am62x` package. A mismatch prints a `WARNING` but doesn't stop the scripts. Run the check on its own with `python3 inference/sdk_check.py`.
 
 ## Documentation & Resources
 
@@ -136,14 +136,14 @@ python3 yamnet_infer_audio.py --audio-file samples/miaow_16k.wav
 
 ## Performance Benchmarks
 
-Steady-state latency, measured with [inference/benchmark.py](inference/benchmark.py): the session is loaded once, warm-up runs are discarded, and at least 20 inferences (100 for VGGish11/YAMNet) are timed back to back.
+Steady-state latency, measured with [benchmarks/benchmark.py](benchmarks/benchmark.py): the session is loaded once, warm-up runs are discarded, and at least 20 inferences (100 for VGGish11/YAMNet) are timed back to back.
 
 |        Model         |      Runtime       | Audio / call (s) | Mean latency (ms) | Real-Time Factor |
 | :------------------: | :----------------: | :--------------: | :---------------: | :--------------: |
-| GCRN-mod-g16 (INT16) |     TVM + TIDL     |       4.00       |      2237.69      |      0.559       |
-|     GTCRN (FP32)     | ONNX Runtime (CPU) |       9.77       |      760.03       |      0.078       |
-|   VGGish11 (INT8)    |     TVM + TIDL     |       4.00       |       9.69        |      0.002       |
-|    YAMNet (INT8)     |     TVM + TIDL     |       0.96       |       4.61        |      0.005       |
+| GCRN-mod-g16 (INT16) |     TVM + TIDL     |       4.00       |      2233.81      |      0.559       |
+|     GTCRN (FP32)     | ONNX Runtime (CPU) |       9.77       |      760.52       |      0.078       |
+|   VGGish11 (INT8)    |     TVM + TIDL     |       4.00       |       9.68        |      0.002       |
+|    YAMNet (INT8)     |     TVM + TIDL     |       0.96       |       4.63        |      0.005       |
 
 _Measured on AM62D EVM, SDK 12.2, TIDL 12_00_00_03._
 
@@ -153,11 +153,11 @@ To reproduce (in the activated venv on the target):
 
 ```bash
 cd ~/tidl/audioai-modelzoo
-python3 inference/benchmark.py                          # all models
-python3 inference/benchmark.py --models gcrn yamnet --iters 50
+python3 benchmarks/benchmark.py                          # all models
+python3 benchmarks/benchmark.py --models gcrn yamnet --iters 50
 ```
 
-Each model runs in its own subprocess so the C7x is released between models. The results, including cold first-call latency, min/median/P90 and the exact artifact paths, are written to `inference/benchmark-results.md`.
+Each model runs in its own subprocess so the C7x is released between models. The results, including cold first-call latency, min/median/P90 and the exact artifact paths, are written to `benchmarks/benchmark-results.md` (Git-ignored; use `--report` for another path). The checked-in reference measurements, including A53 load and DDR bandwidth, are in [benchmarks/results/am62d-sdk12.2.md](benchmarks/results/am62d-sdk12.2.md).
 
 The per-demo scripts above time one pass in a fresh process, so their numbers include first-call overhead. The GCRN script reports two RTFs. The model RTF divides by the audio actually processed, which is 3 × 4 s = 12 s for the 9.77 s sample: the 4 s chunks overlap by 1 s and the last one is zero-padded. This is the same definition as the table above, so the values are comparable. The file RTF divides by the file duration, so it also counts that overlap and padding.
 
