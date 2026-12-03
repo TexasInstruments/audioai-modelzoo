@@ -16,7 +16,7 @@ The required versions are declared in [VERSION](VERSION) (`SDK_VER`, `TVM_VER`, 
 
 - [AM62D Processor SDK Linux documentation](https://software-dl.ti.com/processor-sdk-linux/esd/AM62DX/latest/exports/docs/devices/AM62DX/index.html): the SDK the demos run on. The compiled artifacts only run with the SDK version given in [VERSION](VERSION).
 - [TVM + TIDL User's Guide](https://software-dl.ti.com/codegen/docs/tvm/tvm_tidl_users_guide/index.html): the deep learning compiler and runtime used to offload the models to the C7x DSP.
-- AM62D EdgeAI documentation, with a dedicated section on this audio AI model zoo: _(link coming soon)_.
+- [AM62D EdgeAI documentation](https://software-dl.ti.com/processor-sdk-linux/esd/AM62DX/latest/exports/docs/devices/AM62DX/edgeai/index.html): the Edge AI developer's guide for the AM62D, including a dedicated [EdgeAI Model Zoo](https://software-dl.ti.com/processor-sdk-linux/esd/AM62DX/latest/exports/docs/devices/AM62DX/edgeai/model_zoo.html) section on this audio AI model zoo.
 - [AUDIO-AM62D-EVM](https://www.ti.com/tool/AUDIO-AM62D-EVM): the AM62D evaluation module the demos and benchmarks run on.
 - [edgeai-tidlrunner](https://github.com/TexasInstruments/edgeai-tidlrunner): compiles the model artifacts and evaluates their accuracy on the reference datasets.
 
