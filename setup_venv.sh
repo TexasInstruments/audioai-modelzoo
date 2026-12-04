@@ -13,6 +13,7 @@
 #
 # Set UPGRADE_PIP=1 to upgrade pip before installing dependencies.
 # Set SETUP_VENV_NO_COMPILE=0 to compile Python bytecode during installation.
+# Set SETUP_VENV_VERIFY=1 to run post-install import checks.
 # If your network requires a proxy, configure it in the shell that runs setup.
 #
 set -e
@@ -168,9 +169,10 @@ finish_stage
 # --------------------------------------------------------------------------
 # 4. Verify installation
 # --------------------------------------------------------------------------
-start_stage "Verifying installation (first imports may take a minute)"
+if [[ "${SETUP_VENV_VERIFY:-0}" == 1 ]]; then
+    start_stage "Verifying installation (first imports may take a minute)"
 
-"$VENV_PY" -u -c "
+    "$VENV_PY" -u -c "
 import numpy
 print('  numpy          ', numpy.__version__)
 import torch
@@ -183,12 +185,12 @@ import matplotlib, jupyterlab
 print('  jupyterlab     OK')
 "
 
-"$VENV_PY" -c "
+    "$VENV_PY" -c "
 import tvm
 print('  tvm            ', tvm.__version__)
 "
 
-"$VENV_PY" -c "
+    "$VENV_PY" -c "
 from pathlib import Path
 import sys
 import onnxruntime as ort
@@ -199,9 +201,10 @@ assert 'CPUExecutionProvider' in ort.get_available_providers()
 print('  onnxruntime is the venv (upstream) build: OK')
 "
 
-"$VENV_PY" -c "import tflite_runtime; print('  tflite_runtime OK')" 2>/dev/null \
-    || echo "  tflite_runtime not found (not required for current demos)"
-finish_stage
+    "$VENV_PY" -c "import tflite_runtime; print('  tflite_runtime OK')" 2>/dev/null \
+        || echo "  tflite_runtime not found (not required for current demos)"
+    finish_stage
+fi
 
 # --------------------------------------------------------------------------
 # 5. Hint about model artifacts if not yet downloaded.

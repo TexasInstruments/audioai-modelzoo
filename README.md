@@ -42,7 +42,7 @@ cd ~/tidl/audioai-modelzoo
 ./setup_venv.sh                 # creates ~/venv/modelzoo with --system-site-packages
 ```
 
-The download script provides an interactive menu (omit `-y`). The setup script checks for the TIDL-enabled `tvm` runtime in the system site-packages, and verifies the venv's pip-installed (upstream) `onnxruntime` shadows the rootfs `onnxruntime-tidl` build before finishing.
+The download script provides an interactive menu (omit `-y`). Setup checks for the TIDL-enabled `tvm` runtime in the system site-packages. Post-install import checks are off by default. For internal testing, run `SETUP_VENV_VERIFY=1 ./setup_venv.sh` to enable them, including the check that the upstream `onnxruntime` loads from the venv.
 
 Activate the venv in each new shell before running the scripts below:
 

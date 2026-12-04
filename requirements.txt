@@ -14,3 +14,8 @@ numpy
 # on Python 3.14; on SDK 12.2 it imports again, but the upstream build is kept for a
 # known-good CPU runtime. Harmless since gcrn/yamnet/vggish use tvm, not onnxruntime.
 onnxruntime
+
+# Dependencies required by the SDK.
+cloudpickle
+scipy
+coloredlogs
